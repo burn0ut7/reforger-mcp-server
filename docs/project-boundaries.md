@@ -32,8 +32,8 @@ scripts, dropdown DLL and .NET runtime. Packaging rejects MCP server/SDK,
 ASP.NET and SSH components. Ten native tests, fresh-profile installer fixtures,
 GC UI review/status tests and isolated Git submission/update tests pass.
 
-The installer reads saved Workbench NET API preferences and refuses missing or
-disabled settings. It does not silently configure the editor. Normal editor
+The installer preserves Workbench NET API preferences; the standalone bootstrap
+initializes its fixed DLL without requiring that interface. Normal editor
 script-authorization prompts can still occur; suppressing them belongs to MCP.
 A live test in the existing development profile is not a clean-machine test.
 

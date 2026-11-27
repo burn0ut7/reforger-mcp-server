@@ -33,7 +33,7 @@ internal static class ExtensionCallbackChecks
                 return failLoad ? 0 : 0x123456;
             }));
             var find = Root((Find)((module, name) => {
-                Require(module == 0x123456 && Marshal.PtrToStringUTF8(name) == "RST_WorkbenchExtensionStart_v1", "module and versioned entry name");
+                Require(module == 0x123456 && Marshal.PtrToStringUTF8(name) == command.EntryPoint, "module and selected entry name");
                 finds++;
                 return failFind ? 0 : entry;
             }));
@@ -55,6 +55,15 @@ internal static class ExtensionCallbackChecks
             Require(Marshal.ReadInt32(data, 68) == 1 && Marshal.ReadInt32(data, 104) == 2 && Marshal.ReadInt32(data, 108) == -1,
                 "negative extension return is preserved, not treated as functional success");
             Require(Marshal.ReadInt64(data, 112) == 0x123456, "resident module reported");
+            command = command with { EntryPoint = "Fixture_ExtensionStart_v1" };
+            Invoke();
+            Require(starts == 1, "independent extension export uses the same ABI");
+            foreach (var invalidEntry in new[] { "", "x\0y", "1start", "é", new string('x',128), "x-y" })
+            {
+                bool rejected = false;
+                try { NativeWorkbench.ExtensionInput(command with { EntryPoint = invalidEntry }); } catch (ArgumentException) { rejected = true; }
+                Require(rejected, "export identifier rejected before native dispatch");
+            }
             failFind = true; Invoke();
             Require(loads == 1 && finds == 1 && starts == 0 && Marshal.ReadInt32(data, 104) == 1 && Marshal.ReadInt32(data, 108) == 127,
                 "missing entry retains module and reports error without invocation");

@@ -13,9 +13,14 @@ internal static partial class NativeWorkbench
         int SettingsVtable, int EnabledField, int PortField, int Allocate, int NetStart, int NetStop, int SaveSettings, int SerializeSettings,
         int[] SettingsAccessors, int OpenEditor, int OpenResource, int DirtyMask, int ResourceNameConstructor, int ResourceNameDestroy, int ResourceNamePool, int FileSystemOwner)
     {
+        internal EditorProfile Editor => Hash == V19042.Hash ? EditorProfile.V19042 : !Limited ? EditorProfile.Legacy :
+            throw new InvalidOperationException("No editor profile for this binary.");
+        internal PickerProfile Picker => Hash == V19042.Hash ? PickerProfile.V19042 : PickerProfile.Current;
+        internal ChoicesProfile Choices => Hash == V19042.Hash ? ChoicesProfile.V19042 : !Limited ? ChoicesProfile.Legacy :
+            throw new InvalidOperationException("No dynamic choices profile for this binary.");
         internal int ReloadBlockedOffset => Limited ? 0x1656 : 0x164e;
-        internal ArrayAddProfile Arrays => Limited ? ArrayAddProfile.Current : ArrayAddProfile.Legacy;
-        internal MultiplayerProfile Multiplayer => Limited ? MultiplayerProfile.Current : MultiplayerProfile.Legacy;
+        internal ArrayAddProfile Arrays => Hash == V19042.Hash ? ArrayAddProfile.V19042 : Limited ? ArrayAddProfile.Current : ArrayAddProfile.Legacy;
+        internal MultiplayerProfile Multiplayer => Hash == V19042.Hash ? MultiplayerProfile.V19042 : Limited ? MultiplayerProfile.Current : MultiplayerProfile.Legacy;
         // Array add additionally uses this exact binary's validated RTTI/owner profile.
         internal bool SupportsUi(string action) => !Limited || action is
             "close" or "invoke" or "menu" or "toggle" or "set_text" or "finish_edit" or
@@ -37,9 +42,19 @@ internal static partial class NativeWorkbench
             0x22ca80, 0x219cf0, 0x2c2f5c0, 0x2c34418, 0x28a2d0, 0x28a3b0,
             0x32b7828, 0x3bd65c0, 0x3bd65c4, 0x1e953c0, 0x2343e0, 0x234920, 0x236440, 0x236520,
             [0x5956b0, 0x5956f0], 0x21af40, 0x28e660, 0x1aba050, 0x1e98cb0, 0x273f70, 0x3d45a90, 0x1efd690);
+        internal static readonly MaintenanceProfile V19042 = new(true,
+            "a81dd4ca52ebbca584d56fe4968c4a12f2f80f2ac7a0c0a176b68ea23294c9b6",
+            0x3e8f4a8, 0x2c222f8, 0x3e8f4f5, 0x2d05c0, 0x2cf9b0, 0x2c40c08,
+            0x3fb9660, [0x1ab09d1, 0x1ab09e7, 0x1ab0a0c], 0x1f0d600,
+            [0x1f0d600, 0x1f0d570, 0x20d8130, 0x20d7950, 0x20d77d0, 0x20d7890,
+             0x201b60, 0x201ab0, 0x1f03b70, 0x1e9c350], 0x201b60, 0x1e9c350,
+            0x22cc20, 0x219e90, 0x2c355c0, 0x2c3a418, 0x28a470, 0x28a550,
+            0x32bdda8, 0x3bdd5c0, 0x3bdd5c4, 0x1e9b8a0, 0x234580, 0x234ac0, 0x2365e0, 0x2366c0,
+            [0x595780, 0x5957c0], 0x21b0e0, 0x28e800, 0x1ac0390, 0x1e9f190, 0x274110, 0x3d4cad0, 0x1f03b70);
         internal static MaintenanceProfile FromHash(string hash) =>
             hash.Equals(Legacy.Hash, StringComparison.OrdinalIgnoreCase) ? Legacy :
             hash.Equals(Current.Hash, StringComparison.OrdinalIgnoreCase) ? Current :
+            hash.Equals(V19042.Hash, StringComparison.OrdinalIgnoreCase) ? V19042 :
             throw new InvalidOperationException("Unsupported native Workbench binary; no validated maintenance profile for SHA256 " + hash);
     }
 

@@ -12,6 +12,19 @@ or turn candidate positions into native calls.
 
 ## Run after an update
 
+For a read-only check of all configured Steam executable identities, save an initial
+report with PowerShell 7 and compare it after Steam updates:
+
+```powershell
+./scripts/check-installed-builds.ps1 > previous-builds.json
+./scripts/check-installed-builds.ps1 -Baseline previous-builds.json
+```
+
+Exit code 2 identifies changed, added or removed targets in the JSON output. Exit
+code 0 means the snapshot succeeded or all hashes match the supplied baseline.
+Run errors exit 1 when invoked with `pwsh -File`. Keep the baseline separate
+from the comparison output. Runtime acceptance is a separate check.
+
 1. Preserve the previously supported `workbench.json` analysis manifest before
    preparing the update. Preserve its referenced project and `Engine.exe` snapshot.
    The dispatcher source must still contain that baseline SHA-256 guard.
@@ -29,7 +42,14 @@ or turn candidate positions into native calls.
   -OutputDirectory C:/Evidence/update-run-001
 ```
 
-Use a new output directory each time. The configuration supplies the installed
+Use a new output directory each time. The command records configured executable
+identities in `installed-builds.json`. Optionally supply
+`-PreviousBuildReport <previous-run>/installed-builds.json` to record changes since
+that run. After discovery, `installed-builds-after.json` verifies that the configured
+executables stayed identical during the run. A changed or unreadable executable
+fails the command and retains the evidence.
+
+The configuration supplies the installed
 Workbench path, Ghidra/JDK paths and query deadline (maximum 600 seconds). The two
 manifests must refer to complete Ghidra 12.1.4 projects and hash-matching snapshots;
 the candidate must match the installed executable. A stale or missing input fails.
@@ -78,7 +98,7 @@ At most 32 positions and 16 evidence records are displayed per hook; total candi
 counts remain exact. Defined function coverage is limited by Ghidra's analysis.
 
 The inventory recognizes explicit `image + RVA`, `exe.BaseAddress + RVA`, owning
-`Call(RVA)`, `CheckCode(exe, RVA)`/guard arrays, history-call alternatives and the
+`Call(RVA)`, Workbench `ImportCall(RVA)` slots, `CheckCode(exe, RVA)`/guard arrays, history-call alternatives and the
 assertion-latch constant. It is intentionally **not a C# semantic parser** and does
 not certify that every native dependency has been inventoried. Future source
 expression forms require extending the inventory and its regression tests.
@@ -86,11 +106,38 @@ Qt/system modules, embedded layout offsets, virtual slots and instruction-emitte
 ABI details remain separate review items. Source hashes bind that review to exact
 files; an update during discovery invalidates the run.
 
+For a known virtual table, optionally pass `-VirtualTablePlan <file.json>`. The file
+is a JSON array of objects with `name`, `baselineRva`, `candidateRva` (hex strings
+without `0x`), `baselineEntries` and `candidateEntries`. Establish each table's
+identity and extent from native evidence first; spans are explicit, not inferred.
+Use up to 16 uniquely named tables, each with 1–256 entries. The same Ghidra bridge
+exports each slot's defined function and structural fingerprint. Evidence and
+`comparison.json` are retained under `discovery/vtables/<name>/`. A unique candidate
+can reveal a moved method; shared implementations retain every candidate slot.
+Changed or undefined methods remain unresolved. These reports do not update virtual
+slots in source or establish parameter layouts, ownership or runtime compatibility.
+
 Matching is conservative: changed functions can remain unresolved; short accessors
 can be ambiguous. Unique structural identity still cannot prove the identity of a
 changed external call target, correct ownership or a safe calling convention.
 
 ## Promote a profile
+
+### External DLL inventories
+
+An independently owned DLL can export a schema-1 JSON inventory containing
+`sourceRoot` (an immutable source snapshot), `inventoryBaselineSha256`, and
+`explicitHooks`. Each hook supplies an ASCII identifier, hexadecimal `rva`, and
+`uses` with relative `file`, one-based `line`, and exact trimmed `context`.
+Pass that file through `-HookInventory <inventory.json>`. Discovery validates the
+baseline identity and each cited source line and hashes those source files.
+The external project continues to own its build, packaging and installation;
+this is a data exchange for development, not a product dependency.
+
+Keep the external snapshot alongside its inventory for later reviews. Do not
+regenerate an old-version inventory from source already ported to a new version.
+The normal workflow can compare the current version to itself before the next
+update to verify inventory coverage. Preserve ambiguous and unresolved matches.
 
 Use the result to update the isolated dispatcher only after reviewing native owners,
 external call targets, singleton/vtable identities, settings/field layouts, Qt ABI,
@@ -113,3 +160,8 @@ Timestamps in logs and machine-specific runtime apphosts are not a bit-for-bit r
 reproducibility guarantee.
 After deployment, run the [live MCP acceptance gate](mcp-acceptance.md). Offline discovery success does not establish runtime compatibility.
 Multi-profile sources select hook inventory by baseline executable SHA256. The scoped [1.9 maintenance profile](workbench-maintenance-profile.md) excludes unported legacy editor addresses. Frozen builds run the maintenance callback, focus and discovery regression suites.
+
+The inventory also includes the selected multiplayer and array-add profiles.
+Multiplayer's final process-type identifier is excluded from native addresses.
+These dependencies follow the main profile's current/legacy selection. Their
+object layouts and reflected identifiers still require review against the new binary.

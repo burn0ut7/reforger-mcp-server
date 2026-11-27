@@ -3,7 +3,8 @@ using System.Text;
 using ReforgerMcp;
 
 if (args.Length > 0) {
-    Environment.ExitCode = args[0] is "--extension-live" or "--extension-choices-live" ? await LiveExtension.Run(args) : await LiveMaintenance.Run(args);
+    Environment.ExitCode = args[0] == "--authoring-live" ? await LiveAuthoring.Run(args) :
+        args[0] is "--extension-live" or "--extension-choices-live" ? await LiveExtension.Run(args) : await LiveMaintenance.Run(args);
     return;
 }
 PlayCallbackChecks.Run();

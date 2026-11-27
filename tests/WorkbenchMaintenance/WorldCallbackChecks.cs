@@ -22,7 +22,7 @@ internal static class WorldCallbackChecks
 
     internal static void Run()
     {
-        foreach (var profile in new[] { NativeWorkbench.MaintenanceProfile.Legacy, NativeWorkbench.MaintenanceProfile.Current })
+        foreach (var profile in new[] { NativeWorkbench.MaintenanceProfile.Legacy, NativeWorkbench.MaintenanceProfile.Current, NativeWorkbench.MaintenanceProfile.V19042 })
         {
             var image = Win.VirtualAlloc(0, 0x4000000, 0x3000, 0x40);
             if (image == 0) throw new Exception("Cannot allocate world fixture");
@@ -43,7 +43,7 @@ internal static class WorldCallbackChecks
             var output = Alloc(4096); var app = Alloc(8); var descriptor = Alloc(64); var descriptorTable = Alloc(0xe0);
             var editor = Alloc(512); var apiTable = Alloc(256); var document = Alloc(128);
             var fs = Alloc(8); var fsTable = Alloc(0x158); var pool = Alloc(8); var poolTable = Alloc(32);
-            bool playing = false, dirty = false, missing = false, exists = true, resolved = true;
+            bool playing = false, dirty = false, missing = false, exists = true, resolved = true, inline = false;
             int opens = 0, creates = 0, destroys = 0, poolFrees = 0, stringFrees = 0, refs = 1;
             string resourcePath = "Fixture.ent", resolvedPath = "C:/Fixture/Fixture.ent";
             var resources = new List<nint>(); var strings = new List<nint>();
@@ -70,7 +70,20 @@ internal static class WorldCallbackChecks
                 Marshal.WriteIntPtr(fsTable, 0x148, Root((Resolve)((owner, source, destination, index) =>
                 {
                     Require(owner == fs && index == -1 && Marshal.PtrToStringUTF8(source) == resourcePath, "filesystem resolution ABI");
-                    if (profile.Limited) { var text = Text(resolvedPath, refs); strings.Add(text); Marshal.WriteIntPtr(destination, text); }
+                    if (profile.Limited)
+                    {
+                        Require(destination >= output + 1280 && destination + 302 < output + 2048,
+                            "complete resolver SmallString cannot overlap input or output paths");
+                        if (inline)
+                        {
+                            var bytes = Encoding.UTF8.GetBytes(resolvedPath + "\0");
+                            Require(bytes.Length <= 281 && Marshal.ReadByte(destination, 301) == 0, "inline resolver capacity and initial flag");
+                            Marshal.WriteInt32(destination, 8, 281); Marshal.WriteInt32(destination, 12, bytes.Length - 1);
+                            Marshal.WriteInt32(destination, 16, 1); Marshal.Copy(bytes, 0, destination + 20, bytes.Length);
+                            Marshal.WriteIntPtr(destination, destination + 20); Marshal.WriteByte(destination, 301, 1);
+                        }
+                        else { var text = Text(resolvedPath, refs); strings.Add(text); Marshal.WriteIntPtr(destination, text); }
+                    }
                     else { var bytes = Encoding.UTF8.GetBytes(resolvedPath + "\0"); Marshal.Copy(bytes, 0, destination, bytes.Length); }
                     return resolved ? (byte)1 : (byte)0;
                 })));
@@ -98,6 +111,10 @@ internal static class WorldCallbackChecks
                 {
                     Require(stringFrees == 5, "owned path freed for success/failure/overflow");
                     refs = 2; Run(); Require(stringFrees == 5 && Marshal.ReadInt32(strings[^1] - 4) == 1 && opens == 3, "shared resolved path reference retained");
+                    inline = true; refs = 1; Run(); Require(stringFrees == 5 && opens == 4 && Marshal.ReadInt32(output + 1536, 16) == 0 && Marshal.ReadByte(output + 1536, 301) == 0,
+                        "inline resolved path released without heap free");
+                    resolvedPath = new string('a', 241); Run(); Require(stringFrees == 5 && opens == 4 && Marshal.ReadInt32(output, 72) == 6,
+                        "oversized inline path rejected without heap free");
                 }
                 Console.WriteLine("PASS " + (profile.Limited ? "1.9" : "legacy") + " world open ABI, path guards, preconditions, resource and string ownership");
             }

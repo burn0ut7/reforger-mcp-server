@@ -63,6 +63,26 @@ internal static class LiveMaintenance
                 }
             }
             string State(JsonElement e)=>e.GetProperty("state").GetString()!;
+            async Task<JsonElement[]> AllAddons(JsonElement firstPage)
+            {
+                var items = new List<JsonElement>();
+                var current = firstPage;
+                while (true)
+                {
+                    items.AddRange(current.GetProperty("addons").EnumerateArray());
+                    if (!current.TryGetProperty("nextOffset", out var nextOffset) || nextOffset.ValueKind == JsonValueKind.Null) break;
+                    int next = nextOffset.GetInt32();
+                    if (next != items.Count || next <= current.GetProperty("offset").GetInt32())
+                        throw new Exception("Invalid project pagination progress");
+                    current = await Call("workbench_project_context", new { processId = pid, scope = "all",
+                        limit = 100, offset = next, projectToken = current.GetProperty("projectToken").GetString() });
+                    if (current.GetProperty("total").GetInt32() != firstPage.GetProperty("total").GetInt32())
+                        throw new Exception("Project pagination total changed");
+                }
+                if (items.Count != firstPage.GetProperty("total").GetInt32())
+                    throw new Exception("Incomplete project pagination");
+                return items.ToArray();
+            }
             void ThreadResult(JsonElement e) => Check(e.GetProperty("expectedThread").GetUInt32()==e.GetProperty("actualThread").GetUInt32()
                 && e.GetProperty("allocationsReleased").GetBoolean(),"Owning editor thread and callback cleanup verified");
             using var before=Process.GetProcessById(pid);
@@ -71,7 +91,7 @@ internal static class LiveMaintenance
             Save("before.json",new { pid,processStart,title });
             var first=await Call("workbench_project_context",new {processId=pid,scope="all",limit=100});
             Check(State(first)=="observed" && first.GetProperty("processId").GetInt32()==pid,"Live project context observed");
-            var addons=first.GetProperty("addons").EnumerateArray().ToArray();
+            var addons=await AllAddons(first);
             Check(addons.Length==first.GetProperty("total").GetInt32() && first.GetProperty("totalLoaded").GetInt32()>0,
                 "Complete bounded loaded/available addon snapshot");
             Check(addons.Count(a=>a.GetProperty("current").GetBoolean())==1 && !string.IsNullOrEmpty(first.GetProperty("currentProject").GetString()),
@@ -114,9 +134,10 @@ internal static class LiveMaintenance
             Check(State(play) is "observed" or "world_unavailable", "Play observation reports present or absent World Editor");
             ThreadResult(play);
             var after=await Call("workbench_project_context",new {processId=pid,scope="all",limit=100});
-            string Identity(JsonElement e)=>JsonSerializer.Serialize(e.GetProperty("addons").EnumerateArray()
+            var afterAddons=await AllAddons(after);
+            string Identity(JsonElement[] entries)=>JsonSerializer.Serialize(entries
                 .Select(a=>new {guid=a.GetProperty("guid").GetString(),path=a.GetProperty("projectFile").GetString(),loaded=a.GetProperty("loaded").GetBoolean(),current=a.GetProperty("current").GetBoolean()}));
-            Check(first.GetProperty("currentProject").GetString()==after.GetProperty("currentProject").GetString() && Identity(first)==Identity(after),
+            Check(first.GetProperty("currentProject").GetString()==after.GetProperty("currentProject").GetString() && Identity(addons)==Identity(afterAddons),
                 "Current project and loaded/available addon identities unchanged");
             using var processAfter=Process.GetProcessById(pid);
             Check(processAfter.StartTime==processStart && processAfter.MainWindowTitle==title && processAfter.Responding,

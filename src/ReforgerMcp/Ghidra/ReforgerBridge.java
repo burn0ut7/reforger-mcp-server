@@ -41,6 +41,7 @@ public class ReforgerBridge extends HeadlessScript {
                 case "function": function(response); break;
                 case "hook_export": hookExport(response); break;
                 case "hook_match": hookMatch(response); break;
+                case "hook_vtable": hookVtable(response); break;
                 default: throw new IllegalArgumentException("Unknown operation");
             }
             response.addProperty("ok", true);
@@ -51,6 +52,32 @@ public class ReforgerBridge extends HeadlessScript {
         Files.writeString(Path.of(args[1]), gson.toJson(response), StandardCharsets.UTF_8);
     }
     private String text(String key) { return request.get(key).getAsString(); }
+    private void hookVtable(JsonObject out) throws Exception {
+        int entries = request.get("entries").getAsInt();
+        if (entries < 1 || entries > 256) throw new IllegalArgumentException("Use 1-256 vtable entries");
+        if (currentProgram.getDefaultPointerSize() != 8) throw new IllegalArgumentException("Expected 64-bit pointers");
+        Address table = currentProgram.getImageBase().add(Long.parseUnsignedLong(text("rva"), 16));
+        JsonArray rows = new JsonArray();
+        for (int index = 0; index < entries; index++) {
+            monitor.checkCancelled();
+            Address slot = table.add(index * 8L);
+            long pointer = currentProgram.getMemory().getLong(slot);
+            Address target = currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(pointer);
+            Function f = currentProgram.getFunctionManager().getFunctionAt(target);
+            JsonObject row = new JsonObject(); row.addProperty("slot", index * 8);
+            row.addProperty("address", target.toString());
+            if (f == null || f.isExternal() || f.getBody().isEmpty() || currentProgram.getListing().getInstructionAt(target) == null)
+                row.addProperty("state", "unresolved");
+            else {
+                row.addProperty("state", "defined"); row.addProperty("rva", Long.toHexString(target.subtract(currentProgram.getImageBase())));
+                row.addProperty("name", f.getName(true)); row.addProperty("bodyBytes", f.getBody().getNumAddresses());
+                row.addProperty("fingerprint", hookFingerprint(f));
+            }
+            rows.add(row);
+        }
+        out.addProperty("tableRva", text("rva")); out.add("entries", rows);
+        out.addProperty("coverage", "Explicit bounded table span in analyzed memory; caller must establish table identity and extent. Structural matches do not prove ABI compatibility.");
+    }
     // Maintenance evidence only. These matches never authorize a native call.
     // Keep immediates/layout offsets; mask only operands with resolved memory references.
     private final Map<Address,String> hookFingerprintCache = new HashMap<>();

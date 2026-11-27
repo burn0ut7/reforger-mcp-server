@@ -16,7 +16,7 @@ internal static class RuntimeSetupChecks
 
     internal static void Run()
     {
-        foreach (var profile in new[] { NativeWorkbench.MaintenanceProfile.Legacy, NativeWorkbench.MaintenanceProfile.Current })
+        foreach (var profile in new[] { NativeWorkbench.MaintenanceProfile.Legacy, NativeWorkbench.MaintenanceProfile.Current, NativeWorkbench.MaintenanceProfile.V19042 })
         {
             var image = Win.VirtualAlloc(0, 0x3300000, 0x3000, 0x40);
             if (image == 0) throw new Exception("Cannot allocate runtime setup fixture");

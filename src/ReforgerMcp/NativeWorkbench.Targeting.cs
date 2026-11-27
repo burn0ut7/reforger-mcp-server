@@ -42,17 +42,18 @@ internal static partial class NativeWorkbench
             Enumerable.Range(0, 9).Select(i => BitConverter.ToInt64(header, 408 + i * 8)).ToArray());
     }
 
-    private static void EmitTarget(E e, nint image, TargetCommand command)
+    private static void EmitTarget(E e, nint image, TargetCommand command, MaintenanceProfile profile)
     {
+        var editor = profile.Editor;
         void I(int value) => e.B(BitConverter.GetBytes(value));
         void Call(int rva) { e.B(0x48, 0xb8); e.Q(image + rva); e.B(0xff, 0xd0); }
-        void Api(int slot) { e.B(0x48, 0x8b, 0x4b, 96, 0x48, 0x8b, 0x01, 0xff, 0x90); I(slot); }
+        void Api(int slot) { e.B(0x48, 0x8b, 0x4b, 96, 0x48, 0x8b, 0x01, 0xff, 0x90); I(editor.Slot(slot)); }
         var mutation = command.Action is "set" or "clear" or "add_component" or "remove_component" or "insert_object" or "remove_object";
         // All source reads and calls occur on the editor thread. No source pointer is
         // dereferenced by the controlling process after this callback returns.
         e.B(0x48, 0x8b, 0x43, 96, 0x48, 0x8b, 0x40, 0x10, 0x48, 0x8b, 0x80, 0x80, 0, 0, 0,
             0x48, 0x89, 0x43, 120);
-        e.B(0x8b, 0x88); I(0x186bc); e.B(0x89, 0x8b); I(384);
+        e.B(0x8b, 0x88); I(editor.ActiveSubsceneField); e.B(0x89, 0x8b); I(384);
         if (command.Action == "query") { Api(0xa8); e.B(0x89, 0x43, 112); }
         else
         {
@@ -70,7 +71,7 @@ internal static partial class NativeWorkbench
                 // Full prefab-editor save owner flushes pending modifications,
                 // saves its changed definitions and refreshes editor state.
                 // SaveEntityTemplate alone writes the file but leaves pending edits.
-                e.B(0x48, 0x8b, 0x4b, 88); Call(0x27a0a0);
+                e.B(0x48, 0x8b, 0x4b, 88); Call(editor.SavePrefab);
                 e.B(0x48, 0x8b, 0x4b, 88, 0x48, 0x81, 0xc1, 0xa0, 0, 0, 0, 0x48, 0x8b, 0x01,
                     0xba, 0x0c, 0, 0, 0, 0xff, 0x50, 0x70);
                 e.B(0xc7, 0x43, 72, 27, 0, 0, 0, 0x84, 0xc0); e.J(0x85, "return");
@@ -85,17 +86,17 @@ internal static partial class NativeWorkbench
                 if (!command.PrefabDefinition)
                 {
                 e.B(0x48, 0x8b, 0x43, 104, 0x48, 0x8b, 0x50, 40, 0x48, 0xc1, 0xea, 61,
-                    0x48, 0x8b, 0x4b, 120, 0x3b, 0x91); I(0x186bc); e.J(0x85, "targetInherited");
-                e.B(0x44, 0x8b, 0x40, 20); Call(0x1a74310); e.B(0x84, 0xc0); e.J(0x85, "entityLayerLocked");
+                    0x48, 0x8b, 0x4b, 120, 0x3b, 0x91); I(editor.ActiveSubsceneField); e.J(0x85, "targetInherited");
+                e.B(0x44, 0x8b, 0x40, 20); Call(editor.LayerLocked); e.B(0x84, 0xc0); e.J(0x85, "entityLayerLocked");
                 }
             }
             if (command.Action == "components" || command.Component >= 0)
             {
-                e.B(0x48, 0x8b, 0x4b, 104); Call(0x1e6a060); e.B(0x89, 0x43, 112);
+                e.B(0x48, 0x8b, 0x4b, 104); Call(editor.ComponentCount); e.B(0x89, 0x43, 112);
                 if (command.Component >= 0)
                 {
                     e.B(0x3d); I(command.Component); e.J(0x86, "entityMissing");
-                    e.B(0x48, 0x8b, 0x4b, 104, 0xba); I(command.Component); Call(0x1e69fe0);
+                    e.B(0x48, 0x8b, 0x4b, 104, 0xba); I(command.Component); Call(editor.ComponentAt);
                     e.B(0x48, 0x85, 0xc0); e.J(0x84, "entityMissing"); e.B(0x48, 0x89, 0x43, 104);
                 }
             }
@@ -106,16 +107,16 @@ internal static partial class NativeWorkbench
                 // Compare the component with the ancestor array by its engine name,
                 // as the editor's localization operation does (not GetParent).
                 e.B(0x48, 0x8b, 0x8b); I(304);
-                e.B(0x48, 0xba); e.Q(image + 0x3ca125c); e.B(0x8b, 0x12);
+                e.B(0x48, 0xba); e.Q(image + editor.ComponentsField); e.B(0x8b, 0x12);
                 e.B(0x48, 0x8b, 0x01, 0xff, 0x90); I(0x130);
                 e.B(0x48, 0x85, 0xc0); e.J(0x84, "componentInherited");
                 e.B(0x48, 0x8b, 0x8b); I(304); e.B(0x48, 0x8b, 0x49, 32);
                 e.B(0x48, 0x85, 0xc9); e.J(0x84, "componentOwnershipDone");
-                e.B(0x48, 0xba); e.Q(image + 0x3ca125c); e.B(0x8b, 0x12);
+                e.B(0x48, 0xba); e.Q(image + editor.ComponentsField); e.B(0x8b, 0x12);
                 e.B(0x48, 0x8b, 0x01, 0xff, 0x90); I(0x128);
                 e.B(0x48, 0x85, 0xc0); e.J(0x84, "componentOwnershipDone");
                 e.B(0x48, 0x89, 0xc1, 0x48, 0x8b, 0x93); I(408);
-                e.B(0x48, 0x83, 0xc2, 8, 0x45, 0x31, 0xc0); Call(0x1a93450);
+                e.B(0x48, 0x83, 0xc2, 8, 0x45, 0x31, 0xc0); Call(editor.FindObjectByName);
                 e.B(0x48, 0x3b, 0x83); I(408); e.J(0x85, "componentOwnershipDone");
                 e.Label("componentInherited"); e.B(0xc6, 0x83); I(400); e.B(1);
                 e.Label("componentOwnershipDone"); e.B(0x48, 0x8b, 0x83); I(408);
@@ -133,7 +134,7 @@ internal static partial class NativeWorkbench
                 {
                     var part = command.Path[step];
                     e.B(0x48, 0x8b, 0x43, 104, 0x48, 0x89, 0x83); I(504);
-                    e.B(0x48, 0x8b, 0x4b, 104, 0x48, 0x8b, 0x49, 24, 0x48, 0x8d, 0x93); I(TargetInputOffset + step * 256); Call(0x1e39810);
+                    e.B(0x48, 0x8b, 0x4b, 104, 0x48, 0x8b, 0x49, 24, 0x48, 0x8d, 0x93); I(TargetInputOffset + step * 256); Call(editor.FindMember);
                     e.B(0x83, 0xf8, 0xff); e.J(0x84, "targetPathMissing");
                     e.B(0x89, 0x83); I(404);
                     e.B(0x89, 0x83); I(TargetInputOffset + 2048 + step * 4);
@@ -229,7 +230,7 @@ internal static partial class NativeWorkbench
             e.B(0x48, 0x8b, 0x93); I(288); Copy("propertyValueText", 512, 1024);
             e.B(0x48, 0x8b, 0x8b); I(288); e.B(0x48, 0x85, 0xc9); e.J(0x84, "propertyDefault");
             e.B(0xf0, 0xff, 0x49, 0xfc); e.J(0x85, "propertyDefault");
-            e.B(0x48, 0x83, 0xe9, 12, 0x31, 0xd2); Call(0x1e32f10);
+            e.B(0x48, 0x83, 0xe9, 12, 0x31, 0xd2); Call(editor.ReleaseString);
             e.Label("propertyDefault");
             e.B(0x48, 0xc7, 0x83); I(288); I(0);
             e.B(0x4c, 0x8b, 0x83); I(280); e.B(0x49, 0x8b, 0x48, 24, 0x8b, 0x93); I(256);
@@ -237,7 +238,7 @@ internal static partial class NativeWorkbench
             e.B(0x48, 0x8b, 0x93); I(288); Copy("propertyDefaultText", 1544, 1024);
             e.B(0x48, 0x8b, 0x8b); I(288); e.B(0x48, 0x85, 0xc9); e.J(0x84, "propertySkipValue");
             e.B(0xf0, 0xff, 0x49, 0xfc); e.J(0x85, "propertySkipValue");
-            e.B(0x48, 0x83, 0xe9, 12, 0x31, 0xd2); Call(0x1e32f10);
+            e.B(0x48, 0x83, 0xe9, 12, 0x31, 0xd2); Call(editor.ReleaseString);
             e.Label("propertySkipValue");
             // Find the actual assigning source, then its resource root. An
             // inherited value can skip multiple ancestors. Bound malformed chains.
@@ -262,7 +263,7 @@ internal static partial class NativeWorkbench
             e.B(0x48, 0xc7, 0x83); I(552); I(0); e.B(0xc7, 0x83); I(536); I(64);
             e.Label("propertyResourceLoop");
             e.B(0x48, 0x8b, 0x83); I(544); e.B(0x48, 0x85, 0xc0); e.J(0x84, "propertyResourceDone");
-            e.B(0x48, 0x89, 0x83); I(320); e.B(0x48, 0x8d, 0x8b); I(320); e.B(0x31, 0xd2); Call(0x1ad6860);
+            e.B(0x48, 0x89, 0x83); I(320); e.B(0x48, 0x8d, 0x8b); I(320); e.B(0x31, 0xd2); Call(editor.ContainerPathResolve);
             e.B(0x48, 0x3b, 0x83); I(528); e.J(0x85, "propertyResourceNext");
             e.B(0x48, 0x8b, 0x83); I(544); e.B(0x48, 0x89, 0x83); I(552);
             e.Label("propertyResourceNext");
@@ -270,18 +271,18 @@ internal static partial class NativeWorkbench
             e.B(0xff, 0x8b); I(536); e.J(0x85, "propertyResourceLoop");
             e.B(0x48, 0xc7, 0x83); I(552); I(0); // depth limit is unavailable, not a guessed supplier
             e.Label("propertyResourceDone");
-            e.B(0x48, 0x8d, 0x8b); I(320); Call(0x273cd0);
+            e.B(0x48, 0x8d, 0x8b); I(320); Call(editor.ContainerPathDispose);
             // Reset the released path before the next property's path is built.
             e.B(0x48, 0xc7, 0x83); I(328); I(0); e.B(0x48, 0xc7, 0x83); I(336); I(0);
             e.B(0x48, 0x8b, 0x83); I(552); e.B(0x48, 0x85, 0xc0); e.J(0x84, "propertySupplierDone");
-            e.B(0x48, 0x8d, 0x48, 8); Call(0x1e370e0);
+            e.B(0x48, 0x8d, 0x48, 8); Call(editor.GetName);
             e.B(0x48, 0x8b, 0x10); Copy("propertySupplierText", 2568, 240);
             e.Label("propertySupplierDone");
             e.B(0xff, 0x83); I(256); e.J(0x84, "targetNext", true);
         }
         else if (command.Action == "components")
         {
-            e.B(0x48, 0x8b, 0x8b); I(280); Call(0x1e69fe0);
+            e.B(0x48, 0x8b, 0x8b); I(280); Call(editor.ComponentAt);
             e.B(0xff, 0x83); I(256);
         }
         else if (command.Action == "objects")
@@ -299,20 +300,20 @@ internal static partial class NativeWorkbench
         e.B(0x48, 0x8b, 0x50, 0x28, 0x49, 0x89, 0x52, 8,
             0x48, 0xc1, 0xea, 61, 0x41, 0x89, 0x52, 20,
             0x8b, 0x50, 20, 0x41, 0x89, 0x52, 16);
-        e.B(0x48, 0x89, 0xc1); Call(0x1e6a060);
+        e.B(0x48, 0x89, 0xc1); Call(editor.ComponentCount);
         e.B(0x4c, 0x8b, 0x93); I(264); e.B(0x41, 0x89, 0x42, 24);
-        e.B(0x48, 0x8b, 0x4b, 120, 0x41, 0x8b, 0x52, 20, 0x45, 0x8b, 0x42, 16); Call(0x1a74310);
+        e.B(0x48, 0x8b, 0x4b, 120, 0x41, 0x8b, 0x52, 20, 0x45, 0x8b, 0x42, 16); Call(editor.LayerLocked);
         e.B(0x4c, 0x8b, 0x93); I(264); e.B(0x41, 0x88, 0x42, 28);
         }
         else { e.B(0x8b, 0x83); I(256); e.B(0xff, 0xc8, 0x41, 0x89, 0x42, 16); }
-        e.B(0x48, 0x8b, 0x4b, 104, 0x48, 0x83, 0xc1, 8); Call(0x1e370e0);
+        e.B(0x48, 0x8b, 0x4b, 104, 0x48, 0x83, 0xc1, 8); Call(editor.GetName);
         e.B(0x48, 0x8b, 0x10); Copy("targetName", 32, 240);
         e.B(0x48, 0x8b, 0x43, 104, 0x48, 0x8b, 0x40, 24, 0x48, 0x8b, 0x50, 32);
         Copy("targetClass", 272, 240);
         if (command.Action == "query")
         {
             e.B(0x48, 0x8b, 0x43, 104, 0x48, 0x8b, 0x48, 32, 0x48, 0x85, 0xc9); e.J(0x84, "targetNext");
-            e.B(0x48, 0x83, 0xc1, 8); Call(0x1e370e0); e.B(0x48, 0x8b, 0x10); Copy("targetPrefab", 512, 1024);
+            e.B(0x48, 0x83, 0xc1, 8); Call(editor.GetName); e.B(0x48, 0x8b, 0x10); Copy("targetPrefab", 512, 1024);
         }
         e.Label("targetNext");
         e.B(0xff, 0x43, 116, 0x48, 0x81, 0x83); I(264); I(TargetRowSize);
@@ -329,18 +330,18 @@ internal static partial class NativeWorkbench
                 e.B(0x48, 0x8b, 0x83); I(304); e.B(0x48, 0x89, 0x83); I(320);
                 if (command.Component >= 0)
                 {
-                    e.B(0x48, 0x8d, 0x8b); I(320); Call(0x1ad60d0);
-                    e.B(0x48, 0x89, 0xc1, 0x48, 0xba); e.Q(image + 0x3ca125c); e.B(0x8b, 0x12);
+                    e.B(0x48, 0x8d, 0x8b); I(320); Call(editor.ContainerPathGetTail);
+                    e.B(0x48, 0x89, 0xc1, 0x48, 0xba); e.Q(image + editor.ComponentsField); e.B(0x8b, 0x12);
                     e.B(0x4c, 0x8b, 0x83); I(408);
                     e.B(0x4d, 0x8b, 0x48, 24, 0x4d, 0x8b, 0x49, 32, 0x49, 0x83, 0xc0, 8);
-                    Call(0x1ad7760);
+                    Call(editor.ContainerPathAppend);
                 }
                 for (var step = 0; step < (command.Path?.Length ?? 0); step++)
                 {
-                    e.B(0x48, 0x8d, 0x8b); I(320); Call(0x1ad60d0);
+                    e.B(0x48, 0x8d, 0x8b); I(320); Call(editor.ContainerPathGetTail);
                     e.B(0x48, 0x89, 0xc1, 0x8b, 0x93); I(TargetInputOffset + 2048 + step * 4);
                     e.B(0x4c, 0x8b, 0x83); I(416 + step * 8);
-                    e.B(0x4d, 0x8b, 0x48, 24, 0x4d, 0x8b, 0x49, 32, 0x49, 0x83, 0xc0, 8); Call(0x1ad7760);
+                    e.B(0x4d, 0x8b, 0x48, 24, 0x4d, 0x8b, 0x49, 32, 0x49, 0x83, 0xc0, 8); Call(editor.ContainerPathAppend);
                 }
         }
 
@@ -357,7 +358,7 @@ internal static partial class NativeWorkbench
             if (array)
             {
                 e.B(0x48, 0x89, 0xc1, 0x48, 0x8b, 0x93); I(child);
-                e.B(0x48, 0x83, 0xc2, 8, 0x45, 0x31, 0xc0); Call(0x1a93450);
+                e.B(0x48, 0x83, 0xc2, 8, 0x45, 0x31, 0xc0); Call(editor.FindObjectByName);
             }
             else e.B(0x48, 0x8b, 0x00);
             e.B(0x48, 0x3b, 0x83); I(child); e.J(0x85, label + "Done");
@@ -367,7 +368,7 @@ internal static partial class NativeWorkbench
 
         void ResolveArray()
         {
-            e.B(0x48, 0x8b, 0x8b); I(280); e.B(0x48, 0x8b, 0x49, 24, 0x48, 0x8d, 0x93); I(768); Call(0x1e39810);
+            e.B(0x48, 0x8b, 0x8b); I(280); e.B(0x48, 0x8b, 0x49, 24, 0x48, 0x8d, 0x93); I(768); Call(editor.FindMember);
             e.B(0x83, 0xf8, 0xff); e.J(0x84, "propertyMissing"); e.B(0x89, 0x83); I(296);
             e.B(0x48, 0x8b, 0x8b); I(280); e.B(0x48, 0x8b, 0x51, 24, 0x48, 0x8b, 0x52, 40,
                 0x48, 0x6b, 0xc0, 0x58, 0x81, 0x3c, 0x02); I(141); e.J(0x85, "targetPathMissing");
@@ -409,7 +410,7 @@ internal static partial class NativeWorkbench
             }
             if (command.Action is "set" or "clear")
             {
-                e.B(0x48, 0x8b, 0x48, 24, 0x48, 0x8d, 0x93); I(768); Call(0x1e39810);
+                e.B(0x48, 0x8b, 0x48, 24, 0x48, 0x8d, 0x93); I(768); Call(editor.FindMember);
                 e.B(0x83, 0xf8, 0xff); e.J(0x84, "propertyMissing"); e.B(0x89, 0x83); I(296);
                 e.B(0x89, 0xc2, 0x48, 0x8b, 0x8b); I(280); e.B(0x48, 0x8b, 0x01, 0xff, 0x90); I(0x130);
                 e.B(0x80, 0xbb); I(400); e.B(0); e.J(0x84, "compareLocalContainer");
@@ -441,7 +442,7 @@ internal static partial class NativeWorkbench
                 e.Label("compareValueMismatch"); e.B(0xc7, 0x83); I(364); I(1);
                 e.Label("compareValueFree");
                 e.B(0x48, 0x8b, 0x8b); I(288); e.B(0x48, 0x85, 0xc9); e.J(0x84, "compareValueFreed");
-                e.B(0xf0, 0xff, 0x49, 0xfc); e.J(0x85, "compareValueFreed"); e.B(0x48, 0x83, 0xe9, 12, 0x31, 0xd2); Call(0x1e32f10);
+                e.B(0xf0, 0xff, 0x49, 0xfc); e.J(0x85, "compareValueFreed"); e.B(0x48, 0x83, 0xe9, 12, 0x31, 0xd2); Call(editor.ReleaseString);
                 e.Label("compareValueFreed"); e.B(0x83, 0xbb); I(364); e.B(0); e.J(0x85, "valueChanged");
             }
             e.B(0x48, 0x8d, 0x93); I(768); e.B(0x4c, 0x8d, 0x83); I(360); e.B(0x45, 0x31, 0xc9); Api(0x38);
@@ -464,7 +465,7 @@ internal static partial class NativeWorkbench
                 Api(command.Action switch { "set" => 0x318, "clear" => 0x478, "insert_object" => 0x320, _ => 0x328 });
                 e.B(0x0f, 0xb6, 0xc0, 0x89, 0x43, 68);
                 e.Label("mutationPathRelease");
-                e.B(0x48, 0x8d, 0x8b); I(320); Call(0x273cd0);
+                e.B(0x48, 0x8d, 0x8b); I(320); Call(editor.ContainerPathDispose);
             }
             else
             {

@@ -94,13 +94,17 @@ internal static partial class NativeWorkbench
         void CheckHash(string path, string hash) => (verification ?? ownVerification!).Verify(path, hash);
         var exe = process.MainModule!;
         var profile = Profile(exe.FileName, verification ?? ownVerification!);
-        var supportedWorld = world?.EndsWith(".ent", StringComparison.OrdinalIgnoreCase) == true;
+        var supportedWorld = world?.EndsWith(".ent", StringComparison.OrdinalIgnoreCase) == true ||
+            profile.Hash == MaintenanceProfile.V19042.Hash && world?.EndsWith(".et", StringComparison.OrdinalIgnoreCase) == true;
+        var supportedEntity = profile.Hash == MaintenanceProfile.V19042.Hash && entity is not null;
+        var supportedChoices = profile.Hash == MaintenanceProfile.V19042.Hash && choices is not null;
+        var supportedChild = profile.Hash == MaintenanceProfile.V19042.Hash && childPrefab is not null;
         if (ui?.Action == "activate" && (!profile.Limited || ui.WindowHandle == 0))
             throw new InvalidOperationException("Native picker activation requires the validated 1.9 profile and an observed window.");
-        if (profile.Limited && !(projectContext || resourceLeakAssertion is not null || scriptAuthorization is not null || runtimeSetup is not null || extension is not null || runReload || play is not null || plugin is not null || supportedWorld || ui is not null && profile.SupportsUi(ui.Action)))
+        if (profile.Limited && !(projectContext || resourceLeakAssertion is not null || scriptAuthorization is not null || runtimeSetup is not null || extension is not null || runReload || play is not null || plugin is not null || supportedWorld || supportedEntity || supportedChild || supportedChoices || ui is not null && profile.SupportsUi(ui.Action)))
             throw new InvalidOperationException("Workbench 1.9 native profile does not support this editor operation yet. No call dispatched.");
         if (profile.Limited && (world is not null && !supportedWorld || ui is not null && !profile.SupportsUi(ui.Action) ||
-            entity is not null || childPrefab is not null || choices is not null))
+            entity is not null && !supportedEntity || childPrefab is not null && !supportedChild || choices is not null && !supportedChoices))
             throw new InvalidOperationException("Workbench 1.9 request includes an unported editor capability. No call dispatched.");
         FocusPolicy(process, "ensure");
         var qt = process.Modules.Cast<ProcessModule>().Single(m => m.ModuleName == "Qt6Core.dll");
@@ -162,11 +166,11 @@ internal static partial class NativeWorkbench
                     if (profile.Limited) CheckCode(exe, profile.ReleaseString);
                 }
                 if (childPrefab is not null)
-                    foreach (var rva in new[] { 0x1e6ac0, 0x1e35d50, 0x269dc0, 0x1e90630, 0x1f6600, 0x31a780 }) CheckCode(exe, rva);
+                    foreach (var rva in profile.Editor.Code.Concat(new[] { profile.ResourceNameConstructor,
+                        profile.ResourceNameDestroy, profile.FileSystemOwner })) CheckCode(exe, rva);
                 if (entity is not null)
-                    foreach (var rva in new[] { 0x20ea70, 0x1a861c0, 0x1a86890, 0x1a85560, 0x1a87d70, 0x1a88080, 0x1a88ab0, 0x1a74310, 0x1e90630, 0x1f6600, 0x31a780 }) CheckCode(exe, rva);
-                if (entity?.Target is not null)
-                    foreach (var rva in new[] { 0x1a88df0, 0x1a88d90, 0x1e6a060, 0x1e69fe0, 0x1e370e0, 0x1e39810, 0x1e32f10, 0x1a8f8e0, 0x1ad60d0, 0x1ad7760, 0x273cd0, 0x1a93450 }) CheckCode(exe, rva);
+                    foreach (var rva in profile.Editor.Code.Concat(new[] { profile.EditorGetter, profile.ResourceNameConstructor,
+                        profile.ResourceNameDestroy, profile.FileSystemOwner })) CheckCode(exe, rva);
                 if (play is not null)
                     foreach (var rva in new[] { profile.EditorGetter, profile.PlayAction, profile.PlayCore }) CheckCode(exe, rva);
                 if (plugin is not null)
@@ -298,9 +302,9 @@ internal static partial class NativeWorkbench
                     if (ui.Action == "activate")
                     {
                         CheckCode(widgets, 0x34c240);
-                        CheckCode(exe, 0x51e5e0);
+                        CheckCode(exe, profile.Picker.Activate);
                     }
-                    EmitUi(cb, ui, gui.BaseAddress, widgets.BaseAddress, qt.BaseAddress, exe.BaseAddress, profile.Arrays);
+                    EmitUi(cb, ui, gui.BaseAddress, widgets.BaseAddress, qt.BaseAddress, exe.BaseAddress, profile.Arrays, profile.Picker);
                 }
                 else if (extension is not null)
                 {
@@ -314,9 +318,9 @@ internal static partial class NativeWorkbench
                 {
                     var widgets = process.Modules.Cast<ProcessModule>().Single(m => m.ModuleName == "Qt6Widgets.dll");
                     CheckHash(widgets.FileName, "d34ef78b3d3b5506ee8279ce6efbfc263d773b74860af76e66b0715346897a3a");
-                    foreach (var rva in new[] { 0x472240, 0x478730, 0x47a630 }) CheckCode(exe, rva);
+                    foreach (var rva in profile.Choices.Code) CheckCode(exe, rva);
                     foreach (var rva in new[] { 0x22910, 0x1a7e10, 0x38f0, 0xe5400 }) CheckCode(qt, rva);
-                    EmitChoices(cb, choices, exe.BaseAddress, widgets.BaseAddress, qt.BaseAddress);
+                    EmitChoices(cb, choices, exe.BaseAddress, widgets.BaseAddress, qt.BaseAddress, profile.Choices);
                 }
                 else if (scriptAuthorization is not null) EmitReadScriptAuthorization(cb, 68);
                 else if (resourceLeakAssertion is not null)
@@ -326,8 +330,8 @@ internal static partial class NativeWorkbench
                 }
                 else if (runtimeSetup is not null) EmitRuntimeSetup(cb, exe.BaseAddress, runtimeSetup.Value, runtimePort, profile);
                 else if (projectContext) EmitProjectContext(cb, exe.BaseAddress, profile);
-                else if (childPrefab is not null) EmitChildPrefab(cb, exe.BaseAddress);
-                else if (entity is not null) EmitEntity(cb, exe.BaseAddress, entity);
+                else if (childPrefab is not null) EmitChildPrefab(cb, exe.BaseAddress, profile);
+                else if (entity is not null) EmitEntity(cb, exe.BaseAddress, entity, profile);
                 else if (plugin is not null) EmitPlugin(cb, exe.BaseAddress, plugin, profile);
                 else if (play is not null) EmitPlay(cb, exe.BaseAddress, play, profile);
                 else EmitOpenWorld(cb, exe.BaseAddress, world?.EndsWith(".et", StringComparison.OrdinalIgnoreCase) == true, profile);
@@ -549,7 +553,7 @@ internal static partial class NativeWorkbench
             throw new InvalidOperationException("Native operation dispatch was attempted; operation outcome or cleanup may be unknown. Inspect Workbench logs/state and do not blindly retry. " + ex.Message, ex);
         }
     }
-    private static void EmitUi(E e, UiCommand command, nint gui, nint widgets, nint core, nint image, ArrayAddProfile arrays)
+    private static void EmitUi(E e, UiCommand command, nint gui, nint widgets, nint core, nint image, ArrayAddProfile arrays, PickerProfile picker)
     {
         void Call(nint address) { e.B(0x48, 0xb8); e.Q(address); e.B(0xff, 0xd0); }
         if (command.Action == "close")
@@ -580,7 +584,7 @@ internal static partial class NativeWorkbench
                     0x48, 0x8b, 0x42, 16, 0x48, 0x89, 0x83, 0x30, 1, 0, 0,
                     0x48, 0x8d, 0x93, 0x20, 1, 0, 0);
                 if (command.Action == "add_item") EmitArrayAdd(e, image, widgets, arrays);
-                else if (command.Action == "activate") EmitPickerActivate(e, image, widgets, command.WindowHandle);
+                else if (command.Action == "activate") EmitPickerActivate(e, image, widgets, command.WindowHandle, picker);
                 else if (command.Action is "open_choices" or "choose")
                 {
                     Call(widgets + 0x2bee90); // Row's native editor widget
@@ -855,21 +859,14 @@ internal static partial class NativeWorkbench
         Call(profile.FileSystemOwner);
         if (profile.Limited)
         {
-            // 1.9 filesystem resolution returns an owned string. Keep it in
-            // scratch+256, copy only a bounded path, and release on every result.
+            // FileSystemImpl::GetAbsolutePath uses SmallString<281>: pointer at
+            // +0, inline text at +20 and inline flag at +301. Keep its full extent
+            // separate from the input at +512 and the bounded copy at +1024.
             e.B(0x48, 0x89, 0xc1, 0x48, 0x8b, 0x00, 0x48, 0x8b, 0x53, 96, 0x48, 0x8b, 0x52, 8,
-                0x4c, 0x8d, 0x83, 0, 1, 0, 0, 0x41, 0xb9, 0xff, 0xff, 0xff, 0xff, 0xff, 0x90, 0x48, 1, 0, 0);
-            e.B(0x88, 0x83, 8, 1, 0, 0, 0x48, 0x8b, 0x93, 0, 1, 0, 0, 0x48, 0x85, 0xd2); e.J(0x84, "worldResolvedReleased");
-            e.B(0x8b, 0x4a, 0xf8, 0x81, 0xf9, 0xf0, 0, 0, 0); e.J(0x86, "worldResolvedCopyStart");
-            e.B(0xc7, 0x43, 72, 6, 0, 0, 0); e.J(0x84, "worldResolvedRelease", true);
-            e.Label("worldResolvedCopyStart"); e.B(0x45, 0x31, 0xc9);
-            e.Label("worldResolvedCopy"); e.B(0x44, 0x39, 0xc9); e.J(0x84, "worldResolvedRelease");
-            e.B(0x42, 0x8a, 0x04, 0x0a, 0x42, 0x88, 0x84, 0x0b, 0, 4, 0, 0, 0x41, 0xff, 0xc1); e.J(0x84, "worldResolvedCopy", true);
-            e.Label("worldResolvedRelease"); e.B(0x48, 0x89, 0xd1, 0xf0, 0xff, 0x49, 0xfc); e.J(0x85, "worldResolvedReleased");
-            e.B(0x48, 0x83, 0xe9, 12, 0x31, 0xd2); Call(profile.ReleaseString);
-            e.Label("worldResolvedReleased");
-            e.B(0x48, 0xc7, 0x83, 0, 1, 0, 0, 0, 0, 0, 0, 0x83, 0x7b, 72, 6); e.J(0x84, "worldRelease");
-            e.B(0x80, 0xbb, 8, 1, 0, 0, 0); e.J(0x84, "worldRelease");
+                0x4c, 0x8d, 0x83, 0, 6, 0, 0, 0x41, 0xb9, 0xff, 0xff, 0xff, 0xff, 0xff, 0x90, 0x48, 1, 0, 0);
+            e.B(0x88, 0x83, 0x38, 7, 0, 0);
+            EmitSmallStringPath(e, image, 1536, 1024, profile.ReleaseString, "worldResolved", "worldLongPath", "worldRelease");
+            e.B(0x80, 0xbb, 0x38, 7, 0, 0, 0); e.J(0x84, "worldRelease");
         }
         else
         {
@@ -906,7 +903,7 @@ internal static partial class NativeWorkbench
             e.B(0x3b, 0x93, 0x88, 0, 0, 0); e.J(0x83, "worldRelease");
             Api(0xb0); e.B(0xff, 0x83, 0x8c, 0, 0, 0, 0x48, 0x85, 0xc0); e.J(0x84, "prefabRootLoop");
             e.B(0x48, 0x89, 0x83, 0x90, 0, 0, 0, 0x48, 0x8b, 0x48, 32, 0x48, 0x85, 0xc9); e.J(0x84, "prefabRootLoop");
-            e.B(0x48, 0x83, 0xc1, 8, 0x48, 0x8d, 0x53, 96); Call(0x1e36fd0);
+            e.B(0x48, 0x83, 0xc1, 8, 0x48, 0x8d, 0x53, 96); Call(profile.Editor.ResourceNameEquals);
             e.B(0x85, 0xc0); e.J(0x85, "prefabRootLoop");
             e.B(0x48, 0x8b, 0x83, 0x90, 0, 0, 0, 0x48, 0x8b, 0x40, 40, 0x48, 0x89, 0x43, 112);
         }

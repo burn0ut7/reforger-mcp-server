@@ -65,3 +65,4 @@ configuration*.json
 
 !companion/lobby2/integrations/MapDrawing/addon.gproj
 resourceDatabase.rdb
+/work

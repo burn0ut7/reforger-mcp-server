@@ -4,10 +4,9 @@ namespace ReforgerMcp;
 
 internal static partial class NativeWorkbench
 {
-    internal sealed record ExtensionCommand(string FilePath, string Specification);
+    internal sealed record ExtensionCommand(string FilePath, string Specification, string EntryPoint = "RST_WorkbenchExtensionStart_v1");
     internal sealed record ExtensionResult(string State, int ProcessId, bool ModuleLoaded, int? ReturnCodeOrWin32Error,
         uint ExpectedThread, uint ActualThread, bool AllocationsReleased);
-    private const string ExtensionEntry = "RST_WorkbenchExtensionStart_v1";
 
     internal static byte[] ExtensionInput(ExtensionCommand command)
     {
@@ -20,7 +19,10 @@ internal static partial class NativeWorkbench
         }
         Put(0, 1536, command.FilePath);
         Put(1536, 1536, command.Specification);
-        Encoding.ASCII.GetBytes(ExtensionEntry).CopyTo(bytes, 3072);
+        if (command.EntryPoint.Length is < 1 or > 127 ||
+            !command.EntryPoint.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') || char.IsAsciiDigit(command.EntryPoint[0]))
+            throw new ArgumentException("Extension entryPoint must be an ASCII export identifier of 1-127 characters.");
+        Encoding.ASCII.GetBytes(command.EntryPoint).CopyTo(bytes, 3072);
         return bytes;
     }
 

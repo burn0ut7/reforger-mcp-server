@@ -10,6 +10,12 @@ internal static class PickerCallbackChecks
 
     internal static void Run()
     {
+        Run(NativeWorkbench.PickerProfile.Current);
+        Run(NativeWorkbench.PickerProfile.V19042);
+    }
+
+    private static void Run(NativeWorkbench.PickerProfile profile)
+    {
         var image = Win.VirtualAlloc(0, 0x3000000, 0x3000, 0x40);
         if (image == 0) throw new Exception("Cannot allocate picker fixture");
         var allocations = new List<nint>(); var roots = new List<Delegate>();
@@ -27,19 +33,19 @@ internal static class PickerCallbackChecks
         try
         {
             Marshal.WriteIntPtr(output, 96, view); Marshal.WriteInt32(output, 288, 17);
-            Marshal.WriteIntPtr(picker, image + 0x2e2cf68); Marshal.WriteIntPtr(picker, 0x30, view);
+            Marshal.WriteIntPtr(picker, image + profile.Vtable); Marshal.WriteIntPtr(picker, 0x30, view);
             Hook(0x577a0, (Find)(window => { Require(window == 123, "Observed picker handle ABI"); return exists ? picker : 0; }));
             Hook(0x34c240, (Item)((owner, index) =>
             {
                 Require(owner == view && index == output + 288 && Marshal.ReadInt32(index) == 17, "Picker copied-index ABI");
                 resolves++; return rowExists ? item : 0;
             }));
-            Hook(0x51e5e0, (Activate)((owner, selected) =>
+            Hook(profile.Activate, (Activate)((owner, selected) =>
             {
                 Require(owner == picker && selected == item, "Picker activation owner and item ABI");
                 calls++;
             }));
-            var code = NativeWorkbench.PickerProbe(image, image, 123);
+            var code = NativeWorkbench.PickerProbe(image, image, 123, profile);
             Marshal.Copy(code, 0, image, code.Length);
             Require(Win.FlushInstructionCache(Win.GetCurrentProcess(), image, 0x3000000), "Flush picker fixture");
             var run = Marshal.GetDelegateForFunctionPointer<Probe>(image);
@@ -50,10 +56,10 @@ internal static class PickerCallbackChecks
             }
             Check(1, 1, "Owned row activates exactly once");
             exists = false; Check(0, 0, "Missing window refuses activation"); exists = true;
-            Marshal.WriteIntPtr(picker, image); Check(0, 0, "Wrong picker type refuses before row access"); Marshal.WriteIntPtr(picker, image + 0x2e2cf68);
+            Marshal.WriteIntPtr(picker, image); Check(0, 0, "Wrong picker type refuses before row access"); Marshal.WriteIntPtr(picker, image + profile.Vtable);
             Marshal.WriteIntPtr(picker, 0x30, item); Check(0, 0, "Foreign view refuses before row access"); Marshal.WriteIntPtr(picker, 0x30, view);
             rowExists = false; Check(0, 1, "Missing row refuses activation");
-            Console.WriteLine("PASS picker callback identity, row ownership and activation ABI");
+            Console.WriteLine($"PASS picker callback identity, row ownership and activation ABI at {profile.Activate:x}");
         }
         finally
         {

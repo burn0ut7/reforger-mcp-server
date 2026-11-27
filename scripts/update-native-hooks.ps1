@@ -1,9 +1,13 @@
+#requires -Version 7.0
 param(
     [Parameter(Mandatory)][string]$Configuration,
     [Parameter(Mandatory)][string]$BaselineManifest,
     [Parameter(Mandatory)][string]$CandidateManifest,
     [Parameter(Mandatory)][string]$OutputDirectory,
-    [string]$Dotnet = 'dotnet'
+    [string]$Dotnet = 'dotnet',
+    [string]$PreviousBuildReport,
+    [string]$VirtualTablePlan,
+    [string]$HookInventory
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -13,6 +17,15 @@ foreach ($inputPath in @($Configuration, $BaselineManifest, $CandidateManifest))
     if (!(Test-Path -LiteralPath $inputPath -PathType Leaf)) { throw "Missing input: $inputPath" }
 }
 New-Item -ItemType Directory -Path $output | Out-Null
+$buildCheck = Join-Path $PSScriptRoot 'check-installed-builds.ps1'
+$shell = (Get-Process -Id $PID).Path
+$checkArguments = @('-NoProfile', '-File', $buildCheck, '-Configuration', [IO.Path]::GetFullPath($Configuration))
+if ($PreviousBuildReport) {
+    $checkArguments += @('-Baseline', [IO.Path]::GetFullPath($PreviousBuildReport))
+}
+$installedReport = & $shell @checkArguments
+if ($LASTEXITCODE -notin @(0, 2)) { throw 'Installed executable inventory failed.' }
+$installedReport | Set-Content -LiteralPath (Join-Path $output 'installed-builds.json') -Encoding utf8
 $snapshot = Join-Path $output 'source'
 # Freeze the actual working files, including uncommitted changes, before building.
 # Do not copy configuration, credentials, game binaries, caches or build products.
@@ -37,7 +50,22 @@ $request = @{
     candidateManifest = [IO.Path]::GetFullPath($CandidateManifest)
     outputDirectory = Join-Path $output 'discovery'
 }
-$request | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output 'request.json') -Encoding utf8
+if ($VirtualTablePlan) {
+    $request.virtualTables = @(Get-Content -LiteralPath $VirtualTablePlan -Raw | ConvertFrom-Json)
+}
+if ($HookInventory) {
+    # External owners export data, never linked source or a runtime dependency.
+    $inventory = Get-Content -LiteralPath $HookInventory -Raw | ConvertFrom-Json
+    if ($inventory.schema -ne 1 -or !$inventory.sourceRoot -or !$inventory.explicitHooks -or
+        $inventory.inventoryBaselineSha256 -notmatch '^[0-9a-fA-F]{64}$') {
+        throw 'Invalid external hook inventory.'
+    }
+    $request.sourceRoot = [IO.Path]::GetFullPath($inventory.sourceRoot)
+    $request.explicitHooks = @($inventory.explicitHooks)
+    $request.inventoryBaselineSha256 = $inventory.inventoryBaselineSha256
+    Copy-Item -LiteralPath $HookInventory -Destination (Join-Path $output 'external-inventory.json')
+}
+$request | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $output 'request.json') -Encoding utf8
 & $Dotnet --info | Set-Content -LiteralPath (Join-Path $output 'dotnet-info.txt')
 if ($LASTEXITCODE -ne 0) { throw 'Cannot determine .NET toolchain.' }
 # Stable source paths in compiler output; never overwrite the running server.
@@ -61,6 +89,10 @@ foreach ($source in $sources) {
 & (Join-Path $server 'ReforgerMcp.exe') --config ([IO.Path]::GetFullPath($Configuration)) --hook-update (Join-Path $output 'request.json') 2>&1 |
     Tee-Object -FilePath (Join-Path $output 'discovery.txt')
 if ($LASTEXITCODE -ne 0) { throw 'Discovery failed; inspect retained evidence. Nothing deployed.' }
+$finalReport = & $shell -NoProfile -File $buildCheck -Configuration ([IO.Path]::GetFullPath($Configuration)) -Baseline (Join-Path $output 'installed-builds.json')
+$inventoryExit = $LASTEXITCODE
+$finalReport | Set-Content -LiteralPath (Join-Path $output 'installed-builds-after.json') -Encoding utf8
+if ($inventoryExit -ne 0) { throw 'Installed executable identities changed or could not be verified during the run. Retained evidence requires a fresh run.' }
 $hashes = @(Get-ChildItem -LiteralPath $server -File -Recurse | Sort-Object FullName | ForEach-Object {
     @{ path = [IO.Path]::GetRelativePath($server, $_.FullName); sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
 })

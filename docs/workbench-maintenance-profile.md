@@ -1,5 +1,86 @@
 # Workbench 1.9 maintenance profile
 
+## 1.9.0.42 update validation in progress
+
+The separate `V19042` profile selects executable SHA256
+`a81dd4ca52ebbca584d56fe4968c4a12f2f80f2ac7a0c0a176b68ea23294c9b6`.
+The earlier profiles remain selectable by their own hashes. Multiplayer, array
+editing and picker activation select their matching versioned dependencies.
+
+Ghidra preparation job `8fb63735ecd6416cb54ef4f56fa1dd74` completed with
+174,500 functions, 60 warning lines and 26 error lines. Discovery covered 62
+addresses before the picker dependency was added. Forty-four matched uniquely,
+and eighteen required manual review. Local evidence is retained under
+`.local/update-19042/discovery-001` and `.local/update-19042/review`.
+The settings-accessor implementation has decompiler control-flow warnings.
+Live runtime setup successfully verified its settings and adapter handshake.
+
+Live maintenance passed all 20 checks, including paginated addon identities,
+thread ownership, cleanup and focus/assertion/authorization readback.
+The isolated acceptance addon passed Reload, world opening, Play start/stop and
+a component setter/getter round trip returning 42. Dedicated-server startup
+reached the test world's GAME state and was stopped through its owning plugin
+with no surviving processes. Modified dedicated settings were restored and read
+back. The broad smoke gate passed 21 tool checks with verified candidate process
+identity, while 39 tools remained untested by that gate.
+
+The separate prepare/invoke runtime path also returned 73 with independent getter
+readback. Reusing its consumed token was rejected before invocation. Evidence is
+retained under `.local/update-19042/review/runtime-prepared`; Play was stopped
+afterward. Hook inventory regression checks now cover explicit Workbench import
+slots and reject similarly named unrelated calls. Virtual-table comparison adds
+explicit bounded table spans and retains moved, ambiguous and unresolved methods
+(22 checks passed). A real same-binary Ghidra comparison produced 120 unique slot
+matches, all at their original positions; the scanned span also contained shared
+implementations and six non-function entries, which were not approved.
+
+Separate Peer Tool startup connected one diagnostic client to the diagnostic
+dedicated server: client log `logs_2026-11-27_08-36-36` entered the online state,
+and server log `logs_2026-11-27_08-36-00` reported `Players connected: 1 / 1`.
+Stopping Peer Tool preserved the running server; dedicated stop then left no
+surviving processes. All temporary settings were restored and compared with their
+original values. Evidence is under `.local/update-19042/review/peer-launch`.
+The preceding regular-server/diagnostic-client attempt was rejected for a binary
+mode mismatch; its failure is retained and is not counted as a connection pass.
+
+Additional focused 1.9.0.42 tests passed entity creation, duplicate/wrong-world
+guards, scalar/value-array/nested-object edits, undo/redo, save/reopen, prefab
+export/instantiation, child-prefab edits and component changes with the base
+resource unchanged. Generic dynamic choices returned Alpha/Beta and persisted
+the selected value; entity discovery returned the correct source identity.
+The new SmallString helper preserves inline and heap-backed resource paths;
+live world reopening passed after fixing the earlier scratch-buffer overlap.
+
+The independently built GC DLL was tested through the explicit
+`workbench_load_extension` entry point `GC_WorkbenchExtensionStart_v1` (the
+default remains `RST_WorkbenchExtensionStart_v1`). Tests passed scalar entity
+selection, typed-array selection, undo/redo, neighboring values, commas, Unicode
+and save/reopen. GC owns its DLL, script handlers, package and evidence; none is
+bundled into MCP. These tests used the isolated acceptance addon with GC Lobby
+added as a dependency, after the base-only MCP checks.
+
+The self-contained server was deployed separately from GC and passed all 21
+smoke checks with its binary identity verified. The smoke suite still lists 39
+workflows as not tested by that runner; focused receipts above remain separate.
+GC's installed bootstrap loaded the exact updated DLL and reported the property
+hook and menu icons ready. Its installer fixtures passed under Windows PowerShell.
+The repeatable authoring runner passed 25 checks. Additional production-DLL
+tests verified unnamed entity selection: generated name and reference share one
+undo/redo action. Manual array text containing a comma preserved neighboring
+entries and native history. These receipts extend the focused scope above.
+The GC entity-array prototype is now connected to its prepared identity contract
+and typed native command owner. Live tests passed unnamed target naming and
+array assignment in one undo/redo action, unchanged neighbors and save/reopen.
+The final installed DLL additionally passed named selection, None preserving an
+empty element, and literal comma-containing input with undo. Inherited object
+paths are refused before mutation because they would replace captured identity.
+
+The original Workshop project was restored with 151 loaded addons, but its Game
+module cannot compile: installed RHIB 1.0.20 contains `SPC_BoatSplash.c` references
+to the missing `VehicleDust` type. The official Workshop page still lists 1.0.20.
+Its archive and project dependencies were preserved. Isolated fixture success
+does not establish that this multi-addon project is functional.
+
 Dedicated/Peer Tool dispatch and reflected settings now use the versioned multiplayer profile. See [multiplayer provenance and current-version validation](workbench-multiplayer.md#workbench-19037) for exact RVAs, layout evidence, local dedicated-server/two-client results and remaining Peer Tool coverage limits.
 
 The exact 1.9.0.37 executable (SHA256 456a3e4e3b55f47d89c09e4364df78d9a0b1f7348bdc2354cce3b34e1db70b28) supports project context, focus policy, script authorization and the resource-leak assertion policy. The editor migration below adds individually verified capabilities; the complete legacy 1.8 profile remains separate. Unported editor operations reject dispatch.

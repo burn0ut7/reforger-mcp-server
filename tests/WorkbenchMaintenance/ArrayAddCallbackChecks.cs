@@ -11,7 +11,7 @@ internal static class ArrayAddCallbackChecks
 
     internal static void Run()
     {
-        foreach (var profile in new[] { NativeWorkbench.ArrayAddProfile.Legacy, NativeWorkbench.ArrayAddProfile.Current })
+        foreach (var profile in new[] { NativeWorkbench.ArrayAddProfile.Legacy, NativeWorkbench.ArrayAddProfile.Current, NativeWorkbench.ArrayAddProfile.V19042 })
         {
             var image = Win.VirtualAlloc(0, 0x4000000, 0x3000, 0x40);
             if (image == 0) throw new Exception("Cannot allocate array fixture");
