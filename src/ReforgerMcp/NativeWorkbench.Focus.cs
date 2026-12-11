@@ -77,6 +77,7 @@ internal static partial class NativeWorkbench
                     string? shimHash = shim == null ? null : (original - shim.BaseAddress) switch
                     {
                         0x2c2a0 => "b838911cb7279ba34a5092d35037223188c452cf282d03a2e70b7242c9516bb2",
+                        0x2dd90 => "41b8e3241c7df94f46198523ab21360122217c370b8d421883c3d5cd577368b3",
                         0x2deb0 => "055a5f86aae369ab44d0deebac7cc2104b4ab328718f3c028625bd63984cba32",
                         _ => null
                     };
