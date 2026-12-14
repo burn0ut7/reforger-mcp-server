@@ -11,6 +11,8 @@ internal static partial class NativeWorkbench
             0x3de1740, 0x3d950a0, 0x2e191b8, [0x2aee1e9, 0x4ad0c0, 0x4a0840, 0x4ba9e0, 0x4a8620, 0x4c5df0]);
         internal static readonly ArrayAddProfile V19042 = new(0x2af4999, 0x3de83b8, 0x3de98f0,
             0x3de8780, 0x3d9c0e0, 0x2e1f1c8, [0x2af4999, 0x4ad190, 0x4a0910, 0x4baab0, 0x4a86f0, 0x4c5ec0]);
+        internal static readonly ArrayAddProfile V19047 = new(0x2af63b9, 0x3de92f8, 0x3dea830,
+            0x3de96c0, 0x3d9d060, 0x2e211b8, [0x2af63b9, 0x4ad140, 0x4a08c0, 0x4baa60, 0x4a86a0, 0x4c5e70]);
     }
 
     // Exact Workbench profiles / Qt 6.8.3. Resolve the observed row through Qt,

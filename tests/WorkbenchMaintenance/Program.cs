@@ -74,6 +74,14 @@ void Run() { Marshal.Copy(new byte[4096+8192],0,output,4096+8192); frees=0;resol
 try {
     Check(NativeWorkbench.MaintenanceProfile.FromHash(NativeWorkbench.MaintenanceProfile.Current.Hash).Limited,"1.9 limited profile");
     Check(!NativeWorkbench.MaintenanceProfile.FromHash(NativeWorkbench.MaintenanceProfile.Legacy.Hash).Limited,"legacy profile retained");
+    var updated = NativeWorkbench.MaintenanceProfile.FromHash("2E2922DC8F27EEB26F1C02C27EE0670A7B336B85BDE6B4708AD17435ADC49B5D");
+    Check(updated == NativeWorkbench.MaintenanceProfile.V19047 && updated.HasModernEditor &&
+        updated.Editor == NativeWorkbench.EditorProfile.V19047 && updated.Choices == NativeWorkbench.ChoicesProfile.V19047 &&
+        updated.Arrays == NativeWorkbench.ArrayAddProfile.V19047 && updated.Picker == NativeWorkbench.PickerProfile.V19047 &&
+        updated.Multiplayer == NativeWorkbench.MultiplayerProfile.V19047, "1.9.0.47 selects matching native dependencies");
+    Check(NativeWorkbench.MaintenanceProfile.V19042.HasModernEditor &&
+        NativeWorkbench.MaintenanceProfile.V19042.Editor == NativeWorkbench.EditorProfile.V19042 &&
+        !NativeWorkbench.MaintenanceProfile.Current.HasModernEditor, "previous editor capability boundaries preserved");
     var rejected=false;try{NativeWorkbench.MaintenanceProfile.FromHash(new string('0',64));}catch(InvalidOperationException){rejected=true;}
     Check(rejected,"unknown binary rejected");
     Check(NativeWorkbench.MaintenanceProfile.Current.SupportsUi("close") && NativeWorkbench.MaintenanceProfile.Current.SupportsUi("invoke"),"1.9 pinned Qt lifecycle actions admitted");

@@ -1,5 +1,35 @@
 # Workbench 1.9 maintenance profile
 
+## 1.9.0.47 validation on 2026-12-10
+
+`V19047` selects only Workbench SHA-256
+`2e2922dc8f27eeb26f1c02c27ee0670a7b336b85bde6b4708ad17435adc49b5d`.
+It supplies its own editor, choices, array, picker and multiplayer profiles.
+Earlier hashes retain their own capability checks.
+
+Ghidra job `1a99314b71334e7390a94bc8103fce5c` found 174,510 functions
+with 70 warning and 27 error lines. Of 93 operands, discovery matched 71
+uniquely, reported 14 ambiguous matches and left eight unresolved.
+Review used Windows unwind records, RTTI, Qt imports, code references and
+the previous binary. Address-normalized instructions matched for 69 code
+locations and 17 used World Editor virtual slots, including the shared
+implementations. All three pinned Qt module hashes matched.
+
+The self-contained server passed 20 live maintenance checks and 25 authoring
+checks. The disposable project also exercised compile failure and recovery,
+Play, direct and prepared runtime calls, consumed-token rejection, extension
+loading, choice providers, entity creation, prefab export and inheritance.
+The child scale persisted across reopen and the parent hash stayed unchanged.
+Multiplayer checks covered stopped groups, a reversible setting change and
+Peer Tool stop. No server/client connection was established in this run.
+
+The broad smoke runner passed 21 probes and left 39 outside its coverage.
+Separate checks did not exercise native window actions or their polling,
+or an inline selection in a visible combo. Recovery logged a PacejkaPlotTool
+leak once. Subsequent compilation succeeded with PH_Eden resource errors.
+Play also logged missing Rally resources and unknown CSI/ACE settings.
+Local evidence is in `.local/update-19047/`.
+
 ## 1.9.0.42 update validation in progress
 
 The separate `V19042` profile selects executable SHA256

@@ -27,8 +27,8 @@ Dialogs remain visible to MCP inspection and can still block an operation.
 This is the installed Qt Windows platform's import boundary, not a global ban on
 Windows activation. Initial startup before attachment, separate game processes,
 non-Qt native dialogs and OS-initiated activation are outside its coverage.
-Background maximize/restore requests use a non-activating normal display, so those
-presentation requests do not preserve maximization. Existing flashing is not
+Background show and restore requests use the current window size and position
+without activation. An already maximized editor stays maximized. Existing flashing is not
 automatically cleared at attachment. A foreground change racing an individual
 native call is possible; foreground sampling cannot prove absence of all brief
 transitions. Fullscreen Play and third-party native plugins need separate coverage.

@@ -44,7 +44,7 @@ Follow [Workbench guidance](workbench-workflow.md); game/editor interaction and 
 Define relevant pass criteria, load the changed UI in-game, then exercise the real journey, capture actual UI, compare with the exact active reference, fix and recapture. Check:
 
 - Composition, category spacing, concise wording, monochrome defaults and yellow state cues; legibility and transparency/blur over bright and dark scenes.
-- Supported viewport/UI scales and input devices; long text, empty and scrolling lists, focus versus selection, back/cancel and reopening.
+- Use the existing window resolution, viewport and UI scale for live checks and captures. Preserve maximization. Use other sizes only when the user asks for that coverage. Check supported input devices; long text, empty and scrolling lists, focus versus selection, back/cancel and reopening.
 - One activation produces one intended effect; pending/error recovery, permission changes and relevant client/server state. Reopening must not duplicate listeners or actions. Shared overrides require mode-isolation checks.
 
 Keep original captures and relevant state/log receipts with build, mode, viewport and reproduction steps. Screenshots establish appearance; actual input and resulting state establish behavior. Report missing coverage honestly. Measure against a comparable performance baseline when changing UI update, frame or loading costs.

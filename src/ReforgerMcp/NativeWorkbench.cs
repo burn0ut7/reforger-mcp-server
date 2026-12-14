@@ -95,10 +95,10 @@ internal static partial class NativeWorkbench
         var exe = process.MainModule!;
         var profile = Profile(exe.FileName, verification ?? ownVerification!);
         var supportedWorld = world?.EndsWith(".ent", StringComparison.OrdinalIgnoreCase) == true ||
-            profile.Hash == MaintenanceProfile.V19042.Hash && world?.EndsWith(".et", StringComparison.OrdinalIgnoreCase) == true;
-        var supportedEntity = profile.Hash == MaintenanceProfile.V19042.Hash && entity is not null;
-        var supportedChoices = profile.Hash == MaintenanceProfile.V19042.Hash && choices is not null;
-        var supportedChild = profile.Hash == MaintenanceProfile.V19042.Hash && childPrefab is not null;
+            profile.HasModernEditor && world?.EndsWith(".et", StringComparison.OrdinalIgnoreCase) == true;
+        var supportedEntity = profile.HasModernEditor && entity is not null;
+        var supportedChoices = profile.HasModernEditor && choices is not null;
+        var supportedChild = profile.HasModernEditor && childPrefab is not null;
         if (ui?.Action == "activate" && (!profile.Limited || ui.WindowHandle == 0))
             throw new InvalidOperationException("Native picker activation requires the validated 1.9 profile and an observed window.");
         if (profile.Limited && !(projectContext || resourceLeakAssertion is not null || scriptAuthorization is not null || runtimeSetup is not null || extension is not null || runReload || play is not null || plugin is not null || supportedWorld || supportedEntity || supportedChild || supportedChoices || ui is not null && profile.SupportsUi(ui.Action)))

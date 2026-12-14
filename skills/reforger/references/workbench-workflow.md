@@ -8,7 +8,7 @@ Keep the current Workbench project, World Editor and test addons open. Preserve 
 
 Inspect entities/components and supplying ancestors before editing. Inspection tokens define world-instance versus prefab-definition scope; refresh after edits. Save with the operation matching that scope, then verify readback/persistence. A child prefab is a detached inherited resource; exporting an entity, saving an opened prefab definition and saving the world are distinct operations. Verify variants leave their base and unrelated instances intact. An unsupported local edit is not permission to change its ancestor.
 
-For native UI operations, use returned window/control IDs and advertised actions. Refresh selections after actions or expiry. Multiplayer peer array entries use `add_item`. Preserve settings through an unsettled launch.
+For native UI operations, use returned window/control IDs and advertised actions. Refresh selections after actions or expiry. Multiplayer peer array entries use `add_item`. Preserve settings through an unsettled launch. Keep the existing monitor, resolution, window bounds and maximized state during Play, Reload and capture. Preserve that presentation when reopening an editor.
 
 Keep the automatic background focus policy enabled during AI work. If an observed
 operation genuinely requires foreground interaction, inspect `workbench_focus_policy`

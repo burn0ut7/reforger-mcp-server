@@ -23,6 +23,12 @@ internal static partial class NativeWorkbench
             0x2857a0, 0x1ed3550, 0x1ed34d0, 0x3d71fac,
             0x1ea0520, 0x1ea2c50, 0x1ad9e60, 0x1b39f50,
             0x27f120, 0x1b397c0, 0x1b3ae50, 0x1eb0c0, 0x1e9c350);
+        internal static readonly EditorProfile V19047 = new(true, 0x2e1a318, 100028,
+            0x1ea1a60, 0x201e20, 0x341790, 0x28c7a0,
+            0x1b3f620, 0x62d310, 0x1ac1330, 0x1ac1250, 0x1abb160,
+            0x285760, 0x1ed4ba0, 0x1ed4b20, 0x3d72f3c,
+            0x1ea1b70, 0x1ea42a0, 0x1adb020, 0x1b3b110,
+            0x27f0e0, 0x1b3a980, 0x1b3c010, 0x1eb080, 0x1e9d9a0);
 
         internal int Slot(int legacySlot) => !Modern ? legacySlot : legacySlot switch
         {

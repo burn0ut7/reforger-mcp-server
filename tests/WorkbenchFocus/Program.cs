@@ -43,7 +43,7 @@ try
     Marshal.WriteByte(data, 8, 1); foregroundPid = 999;
     var show = Stub<Two>(6, two);
     foreach (var command in new[] { 1, 3, 5, 9, 10 })
-        Check(show(456, command) == 77 && observed.SequenceEqual(new long[] { 456, 4 }), "nonactivating show " + command);
+        Check(show(456, command) == 77 && observed.SequenceEqual(new long[] { 456, 8 }), "preserve size without activation on show " + command);
     foreach (var command in new[] { 2, 6, 11 })
         Check(show(456, command) == 77 && observed[1] == 7, "nonactivating minimize " + command);
     foreach (var command in new[] { 0, 4, 7, 8 })
@@ -59,7 +59,7 @@ try
         Marshal.WriteInt32(buffer, 0, 44); Marshal.WriteInt32(buffer, 8, 3); Marshal.WriteInt32(buffer, 40, 1234);
         foregroundPid = 999;
         var place = Stub<Two>(4, placement);
-        Check(place(456, buffer) == 77 && observed.SequenceEqual(new long[] { 456, 4, 1234 }), "placement copied with nonactivating show and intact rectangle");
+        Check(place(456, buffer) == 77 && observed.SequenceEqual(new long[] { 456, 8, 1234 }), "placement copied with current-size show and intact rectangle");
         Check(Marshal.ReadInt32(buffer, 8) == 3, "caller placement untouched");
         var flash = Stub<One>(5, one);
         Marshal.WriteInt32(buffer, 16, 2);

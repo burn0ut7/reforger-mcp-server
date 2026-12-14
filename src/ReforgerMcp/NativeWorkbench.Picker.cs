@@ -6,6 +6,7 @@ internal static partial class NativeWorkbench
     {
         internal static readonly PickerProfile Current = new(0x2e2cf68, 0x51e5e0);
         internal static readonly PickerProfile V19042 = new(0x2e32f78, 0x51e6b0);
+        internal static readonly PickerProfile V19047 = new(0x2e34f68, 0x51e660);
     }
 
     // Invoke SearchListWidget's item-pressed owner,

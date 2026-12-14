@@ -14,6 +14,8 @@ internal static partial class NativeWorkbench
             0x322970, 0x320af0, 0x320fa0, 0x321200, 0x1ef4820, 0x1fe9f40, 0x1fe92c0, 0x1fe98d0, 0x200001a6);
         internal static readonly MultiplayerProfile V19042 = new(0x2c40340,
             0x322b10, 0x320c90, 0x321140, 0x3213a0, 0x1efad00, 0x1ff0440, 0x1fef7c0, 0x1fefdd0, 0x200001a6);
+        internal static readonly MultiplayerProfile V19047 = new(0x2c42340,
+            0x322ad0, 0x320c50, 0x321100, 0x321360, 0x1efc350, 0x1ff1a90, 0x1ff0e10, 0x1ff1420, 0x200001a6);
     }
 
     internal static byte[] MultiplayerProbe(nint image, PluginCommand command, MaintenanceProfile profile)

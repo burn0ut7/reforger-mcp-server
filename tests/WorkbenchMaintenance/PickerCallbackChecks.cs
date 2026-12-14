@@ -12,6 +12,7 @@ internal static class PickerCallbackChecks
     {
         Run(NativeWorkbench.PickerProfile.Current);
         Run(NativeWorkbench.PickerProfile.V19042);
+        Run(NativeWorkbench.PickerProfile.V19047);
     }
 
     private static void Run(NativeWorkbench.PickerProfile profile)

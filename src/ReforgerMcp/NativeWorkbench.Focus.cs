@@ -191,7 +191,7 @@ internal static partial class NativeWorkbench
                 state = control[8] == 1 ? "enabled" : "disabled", processId = process.Id,
                 suppressedCalls = FocusImports.Select((f, i) => new { api = f.Name, count = BitConverter.ToUInt64(control, 16 + i * 8) }).ToArray(),
                 scope = "Qt Windows platform in this Workbench process until exit. Background activation/raising and explicit flashing are suppressed; foreground use passes through. Manual switching remains available. disable allows exceptions; enable restores suppression.",
-                limits = "Before attachment, separate game clients, native non-Qt dialogs and OS-initiated activation are outside this policy. Background maximize/restore requests use non-activating normal display."
+                limits = "Before attachment, separate game clients, native non-Qt dialogs and OS-initiated activation are outside this policy. Background show requests retain the current window size and maximized state."
             };
         }
         finally { N.CloseHandle(hp); }
@@ -244,7 +244,8 @@ internal static partial class NativeWorkbench
             foreach (var command in new byte[] { 1, 3, 5, 9, 10 }) { e.B(0x83, 0xfa, command); e.J(0x84, "show"); }
             foreach (var command in new byte[] { 2, 6, 11 }) { e.B(0x83, 0xfa, command); e.J(0x84, "minimize"); }
             e.J(0x84, "mapped", true);
-            e.Label("show"); e.B(0xba, 4, 0, 0, 0); e.J(0x84, "mapped", true);
+            // SW_SHOWNA keeps the current size and position without activation.
+            e.Label("show"); e.B(0xba, 8, 0, 0, 0); e.J(0x84, "mapped", true);
             e.Label("minimize"); e.B(0xba, 7, 0, 0, 0);
             e.Label("mapped");
             if (index == 4)
