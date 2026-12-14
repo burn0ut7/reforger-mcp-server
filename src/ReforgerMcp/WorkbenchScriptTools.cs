@@ -36,6 +36,11 @@ public sealed class WorkbenchScriptTools(WorkbenchSession scripts)
     public Task<object> Reload(int processId, CancellationToken cancellationToken = default)
         => Report(() => scripts.Reload(processId, cancellationToken));
 
+    [McpServerTool(Name = "workbench_camera", ReadOnly = false, Destructive = false, OpenWorld = false)]
+    [Description("Read or move the open World Editor perspective camera in edit mode, without Play or reload. PID alone reads. Optional [x,y,z] vectors (Y up): position moves, lookAt aims at a world point, direction restores a heading instead of lookAt. Omitted pose parts stay fixed. Returns observed position and direction. verified confirms pose, not rendered pixels. view_mismatch reports actual pose. Requires profile adapter.")]
+    public Task<object> Camera(int processId, float[]? position = null, float[]? lookAt = null, float[]? direction = null, CancellationToken cancellationToken = default)
+        => Report(() => scripts.Camera(processId, position, lookAt, direction, cancellationToken));
+
     [McpServerTool(Name = "workbench_open_world", ReadOnly = false, Destructive = true, OpenWorld = false)]
     [Description("Open .ent resource or relative/absolute path; replaces clean world. Refuses Play or unsaved changes; returns world identity.")]
     public Task<object> OpenWorld(string resourceName, int processId, CancellationToken cancellationToken = default)

@@ -9,6 +9,8 @@ Base implementation decisions on the installed dataset: scripts, API declaration
 
 ## Workflow
 
+For visual questions about the open world, prefer [edit-mode camera inspection](references/workbench-workflow.md#inspect-the-open-world-visually). Use `workbench_camera` with `capture_screenshot` for an overview, closer views and alternate angles as needed. Inspect each image and refine the view. Skip Play and recompilation for existing scene content.
+
 Prefer direct edits or patches for small changes, including UI layouts; avoid unnecessarily complicated editing scripts.
 
 1. **Find examples.** Reuse inspected evidence while its revision is valid. Search with `pak_search_text`; batch related symbols with `queries`. Use `pak_search` for unknown paths and `pak_read` for known entries. Batch independent 10–30-line windows with `reads`; expand only where a consequential question remains.

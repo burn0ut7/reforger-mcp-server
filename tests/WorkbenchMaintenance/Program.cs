@@ -7,6 +7,7 @@ if (args.Length > 0) {
         args[0] is "--extension-live" or "--extension-choices-live" ? await LiveExtension.Run(args) : await LiveMaintenance.Run(args);
     return;
 }
+CameraChecks.Run();
 PlayCallbackChecks.Run();
 RuntimeSetupChecks.Run();
 WorldCallbackChecks.Run();

@@ -25,6 +25,7 @@
   <ItemGroup>
     <None Update="Ghidra/ReforgerBridge.java" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../adapters/workbench/Scripts/WorkbenchGame/RST_Runtime.c" LogicalName="ReforgerMcp.RuntimeAdapter" />
+    <EmbeddedResource Include="../../adapters/workbench/Scripts/WorkbenchGame/RST_EditorCamera.c" LogicalName="ReforgerMcp.EditorCameraAdapter" />
     <EmbeddedResource Include="../../adapters/workbench/Scripts/WorkbenchGame/RST_EditorChoices.c" LogicalName="ReforgerMcp.EditorChoicesAdapter" />
     <EmbeddedResource Include="../../adapters/workbench/Scripts/WorkbenchGame/RST_EntityReferenceEdit.c" LogicalName="ReforgerMcp.EntityReferenceEditAdapter" />
   </ItemGroup>

@@ -18,6 +18,20 @@ Workbench. Do not disable suppression merely because an operation is pending or
 failed; inspect its outcome and dialogs first. The policy covers the supported Qt
 platform, not pre-attachment startup or separate game clients.
 
+## Inspect the open world visually
+
+Use `workbench_camera` and `capture_screenshot` early and often for placement, clipping, terrain contact, sightlines, composition and before/after comparisons. Stay in the current World Editor perspective view. A visual check of loaded content needs no Play, world reopen, save or script reload. Use Play for runtime-only behavior. If Play is already in use, coordinate the switch to edit mode.
+
+1. Read `workbench_camera(processId)` once. Keep the returned world, position and direction. Use an observed entity position or known world point as the target. Coordinates are [X,Y,Z] in metres, with Y up.
+2. Supply `position` to move, `lookAt` to aim from the current eye, or both to frame a target. For a target [x,y,z], start at [x+12,y+6,z-12] looking at the target. Scale offsets to the subject. Move closer for detail, around to the other side for occlusion or down near ground level for contact. Keep a consistent aim point across views.
+3. Check for `verified` and the expected world. If `view_mismatch`, inspect the returned pose and screenshot before adjusting. After uncertain dispatch, read the pose before deciding on another move. Pose confirmation alone cannot prove what rendered.
+4. Select the matching visible World Editor window via `capture_windows` and reuse its windowId while valid. Take and inspect a `capture_screenshot` after each meaningful move. If the frame is black, stale or still streaming, allow rendering time and capture again without moving. Use `capture_sequence` for short frame comparisons. Change angle or distance to answer the actual visual question. Keep useful views as evidence.
+5. For temporary inspection, restore the original `position` and `direction` together and verify readback in the same world. Leave the view in place when the user wants to see it there. Avoid overriding intervening user navigation.
+
+For a straight-down shot, use the same X and Z for the eye and target. Very small horizontal offsets near vertical can retain the previous yaw and return `view_mismatch`. Use an exact overhead view or a clearly oblique angle.
+
+The camera uses the managed profile adapter. For a missing or mismatched handler, check `workbench_runtime_setup(action="status")` and follow the installation workflow once if needed. Do not reinstall between shots.
+
 ## Compile and test
 
 Build C#/Java tooling with its owning build system. For saved Enforce scripts, use one MCP Reload and inspect its fresh compilation diagnostics. Reload stops embedded Play when necessary; no separate Stop or editor close/reopen is needed. Resolve unsaved tabs/dialogs without discarding authored work. Prefer Reload for normal iteration; use the recovery guidance below when MCP or Workbench is not working.

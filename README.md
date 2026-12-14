@@ -86,6 +86,7 @@ Start with `workbench_status`, then use `pak_search_text` for API declarations, 
 | `workbench_script_status` | Inspect native editor windows/dialogs and current compiler output/diagnostics, which may be historical. |
 | `workbench_reload_scripts` | Full native validation/reload of Game and Workbench modules; takes only `processId`. |
 | `workbench_open_project` | Directly launch an absolute `.gproj` path with configured dependency directories; refuse if Workbench is running. |
+| `workbench_camera` | Read the open perspective view with processId. Add position, lookAt or both as [x,y,z] in metres (Y up). Restore with position and direction. Requires the [profile adapter](docs/workbench-runtime.md#profile-installation-and-net-api-enablement) and edit mode. [Screenshot workflow](skills/reforger/references/workbench-workflow.md#inspect-the-open-world-visually). |
 | `workbench_open_world` | Open one `.ent` world through the native hook; return completion or a pending operation ID. |
 | `workbench_resource_leak_assertion` | Observe or activate [process-local suppression](docs/workbench-native-reload.md#resource-leak-assertion-suppression) of the specific resource-leak popup. Automatically activated when each Workbench session becomes ready while MCP is running, and before native lifecycle/UI mutations; leak logs remain enabled. |
 | `workbench_entity` | Observe a named entity and the active layer in the expected world. |

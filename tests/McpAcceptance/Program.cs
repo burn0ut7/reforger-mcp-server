@@ -9,7 +9,7 @@ capture_windows capture_screenshot capture_sequence
 engine_targets engine_prepare engine_job engine_cancel engine_diagnostics engine_search engine_function engine_references
 pak_prepare pak_search pak_search_text pak_read pak_extract log_sessions log_read
 workbench_status workbench_script_status workbench_project_context workbench_windows workbench_controls
-workbench_window_action workbench_window_action_status workbench_open_project workbench_terminate workbench_open_world
+workbench_window_action workbench_window_action_status workbench_open_project workbench_terminate workbench_open_world workbench_camera
 workbench_reload_scripts workbench_operation workbench_focus_policy workbench_resource_leak_assertion workbench_script_authorization
 workbench_dynamic_choices workbench_reference_choices workbench_load_extension workbench_create_entity workbench_entity workbench_query_entities workbench_inspect_entity workbench_edit_entity
 workbench_open_prefab workbench_inspect_prefab workbench_save_prefab_definition workbench_create_child_prefab workbench_save_prefab
@@ -29,7 +29,7 @@ if (args is ["--self-test"])
     Check(!Verdict.SemanticOk(JsonSerializer.SerializeToElement(new { state = "failed" })));
     Check(!Verdict.SemanticOk(JsonSerializer.SerializeToElement(new { data = new { ok = false } })));
     Check(!Verdict.SemanticOk(JsonSerializer.SerializeToElement(new { state = "pending" })));
-    Check(names.Length == 60 && names.Distinct().Count() == 60);
+    Check(names.Length == 61 && names.Distinct().Count() == 61);
     Console.WriteLine("10 acceptance-gate regression checks passed."); return 0;
 }
 if (args.Length != 2) throw new ArgumentException("Usage: McpAcceptance <configuration.json> <new evidence directory> OR --self-test");
@@ -142,6 +142,10 @@ try
         await Probe("workbench_controls", new { selectionId = values["workbench_windows"].GetProperty("windows")[0].GetProperty("windowId").GetString() },
             e => e.ValueKind == JsonValueKind.Object, "Control inspection returned", "workbench_windows");
         await Probe("workbench_project_context", new { processId = pid, limit = 1 }, e => e.GetProperty("state").GetString() == "observed" && e.GetProperty("projectToken").GetString()?.Length > 0, "Live project identity returned");
+        await Probe("workbench_camera", new { processId = pid }, e =>
+            e.GetProperty("state").GetString() == "observed" && e.GetProperty("processId").GetInt32() == pid &&
+            e.GetProperty("position").GetArrayLength() == 3 && e.GetProperty("direction").GetArrayLength() == 3,
+            "World Editor pose read without moving the camera (requires edit mode and installed adapter)", "workbench_project_context");
         foreach (var name in new[] {"workbench_focus_policy", "workbench_script_authorization", "workbench_resource_leak_assertion"})
             await Probe(name, new { action = "status", processId = pid }, e => name == "workbench_focus_policy"
                     ? e.GetProperty("state").GetString() is "enabled" or "disabled"
