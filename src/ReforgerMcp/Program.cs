@@ -64,7 +64,7 @@ try
     if (args.Length == 2 || serveHttp)
     {
         var mcp = builder.Services.AddMcpServer()
-            .WithTools<EngineTools>().WithTools<PakTools>().WithTools<WorkbenchTools>().WithTools<CaptureTools>().WithTools<WorkbenchScriptTools>().WithTools<WorkbenchEntityTools>().WithTools<WorkbenchTargetTools>().WithTools<WorkbenchPrefabTools>().WithTools<WorkbenchRuntimeTools>().WithTools<WorkbenchRuntimeSetupTools>().WithTools<WorkbenchHistoryTools>().WithTools<WorkbenchMultiplayerTools>().WithTools<WorkbenchWindowTools>().WithTools<LogTools>().WithTools<ProjectTools>().WithTools<WorkbenchChoicesTools>().WithTools<WorkbenchExtensionTools>();
+            .WithTools<EngineTools>().WithTools<PakTools>().WithTools<WorkbenchTools>().WithTools<CaptureTools>().WithTools<VideoTools>().WithTools<WorkbenchScriptTools>().WithTools<WorkbenchEntityTools>().WithTools<WorkbenchTargetTools>().WithTools<WorkbenchPrefabTools>().WithTools<WorkbenchAnimationTools>().WithTools<MotionTools>().WithTools<WorkbenchRuntimeTools>().WithTools<WorkbenchRuntimeSetupTools>().WithTools<WorkbenchHistoryTools>().WithTools<WorkbenchMultiplayerTools>().WithTools<WorkbenchWindowTools>().WithTools<LogTools>().WithTools<ProjectTools>().WithTools<WorkbenchChoicesTools>().WithTools<WorkbenchExtensionTools>();
         if (serveHttp) mcp.WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless);
         else mcp.WithStdioServerTransport();
         mcp.WithRequestFilters(filters => filters.AddCallToolFilter(next =>

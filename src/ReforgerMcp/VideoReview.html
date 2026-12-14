@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Playback review</title>
+<style>
+:root{color-scheme:dark;--ink:#f1f2ed;--muted:#adb6bc;--line:#384049;--accent:#d6f698}
+*{box-sizing:border-box}body{margin:0;background:#111518;color:var(--ink);font:15px system-ui,sans-serif}
+main{width:min(1250px,94%);margin:3vh auto}h1{font-size:clamp(21px,3vw,32px);font-weight:560;letter-spacing:-.03em;margin:.2em 0 .55em}
+small,output,#counter,td,code{font:13px ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+small,footer,th,#summary{color:var(--muted)}header,nav,footer,.line{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header,footer{justify-content:space-between}video{width:100%;max-height:58vh;background:black;display:block;object-fit:contain;border-radius:8px}
+nav{padding:14px 0}button,select{background:#222930;color:inherit;border:1px solid var(--line);border-radius:6px;padding:7px 11px;font:inherit;cursor:pointer}
+button:hover,select:hover,button:focus-visible{border-color:var(--accent)}#play{background:var(--accent);color:#162011;font-weight:650;min-width:82px}#counter,output,a{color:var(--accent)}
+input{accent-color:var(--accent);flex:1;min-width:120px;cursor:pointer}
+#lanes{position:relative;padding:6px 0;border-block:1px solid var(--line)}.line{padding:5px 0;flex-wrap:nowrap}
+.label{width:clamp(85px,15%,160px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rail{margin:0 10px;flex:1;height:22px;position:relative;background:linear-gradient(transparent 47%,var(--line) 47% 53%,transparent 53%)}
+.rail button{position:absolute;top:5px;padding:0;width:12px;height:12px;border-radius:2px;background:#80b8ed;transform:translateX(-50%) rotate(45deg);border:1px solid #111}
+.rail .cue{background:#eeb36e;border-radius:50%}.rail button:hover,.rail button:focus{background:white;z-index:2}
+.needle{position:absolute;background:var(--accent);width:2px;height:26px;top:-2px;pointer-events:none}
+#info{overflow:auto}table{width:100%;white-space:nowrap;border-collapse:collapse}th,td{padding:9px 14px 9px 0;text-align:left;border-bottom:1px solid #2b3238}th{font-weight:450}
+details{margin:15px 0}summary{cursor:pointer}footer{font-size:13px;padding:14px 0}#error{color:#ffb19b}
+</style>
+<main>
+<header><div><small>REFORGER &nbsp; / &nbsp; PLAYBACK REVIEW</small><h1 id="name"></h1></div><div id="summary"></div></header>
+<video id="film" controls preload="auto" muted playsinline src="playback.mp4"></video>
+<div id="error" role="status"></div>
+<nav><button id="play">Play</button><button id="prev" aria-label="Previous frame">−1</button>
+<button id="next" aria-label="Next frame">+1</button><span id="counter"></span>
+<input id="scrub" type="range" min="0" value="0" aria-label="Frame number">
+<output id="stamp"></output><select aria-label="Playback speed" id="rate"><option value=".25">¼×</option><option value=".5">½×</option><option selected value="1">1×</option><option value="2">2×</option></select></nav>
+<div id="lanes"></div>
+<div id="info"><div id="cues" class="line"></div><table id="poses"></table><details id="keys"><summary>All authored keys</summary><table id="authored"></table></details></div>
+<footer><span id="hint"></span><span><a href="playback.mp4">MP4</a> &nbsp; · &nbsp; <a href="frames.json">Frame data</a></span></footer>
+</main>
+<script>
+const map=__FRAME_MAP__;
+const $=id=>document.getElementById(id), film=$('film'), frames=map.frames, last=frames.length-1;
+const fmt=x=>Number(x).toFixed(3), vec=a=>a.map(fmt).join('  '), fps=map.fps;
+let index=0;
+$('name').textContent=map.spec?.name || 'Live capture';
+document.title=$('name').textContent+' · Reforger';
+$('summary').textContent=frames.length+' frames · '+fps+' fps · '+map.region.outputWidth+' × '+map.region.outputHeight;
+$('scrub').max=last;
+function element(tag,parent,text){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;parent.append(node);return node}
+function row(table,values,tag='td'){const tr=element('tr',table);return values.map(value=>element(tag,tr,value))}
+function nearest(ms){return frames.reduce((a,b)=>Math.abs(a.ms-ms)<=Math.abs(b.ms-ms)?a:b).frame}
+function draw(i){
+ index=Math.max(0,Math.min(last,i));const f=frames[index];
+ $('stamp').textContent=fmt(f.ms/1000)+' / '+fmt(map.durationMs/1000)+' s';
+ $('counter').textContent='F '+index+' / '+last;$('scrub').value=index;
+ for(const line of document.querySelectorAll('.needle'))line.style.left=(100*f.ms/map.durationMs)+'%';
+ if(!map.spec){$('hint').textContent=(f.held?'Held frame':'Captured frame')+' · '+frames.filter(x=>x.held).length+' held across recording';return}
+ $('poses').replaceChildren();
+ if(f.poses?.length)row($('poses'),['Track','World position · m','Yaw / pitch / roll · °','Scale','Terrain Y','Bounds min Y'],'th');
+ for(const p of f.poses||[])row($('poses'),[p.target,vec(p.position),vec(p.rotation),fmt(p.scale),fmt(p.terrainY),fmt(p.boundsMinY)]);
+}
+function seek(i){film.pause();draw(i);film.currentTime=(index+.25)/fps}
+function lane(label,items,cue=false){
+ const line=element('div',$('lanes'));line.className='line';const name=element('div',line,label);name.className='label';name.title=label;
+ const rail=element('div',line);rail.className='rail';
+ for(const item of items){
+  const f=nearest(item.ms),b=element('button',rail);
+  if(cue)b.className='cue';
+  b.style.left=(100*item.ms/map.durationMs)+'%';
+  b.title=(item.name||label)+' · '+item.ms+' ms · F '+f;b.setAttribute('aria-label',b.title);b.onclick=()=>seek(f);
+  if(cue){const jump=element('button',$('cues'),b.title);jump.onclick=b.onclick}
+  else{const fields=row($('authored'),[label,'',item.ms,vec(item.p),vec(item.r||[0,0,0]),item.scale,item.ease]);element('button',fields[1],'F '+f).onclick=b.onclick}
+ }
+ element('span',rail).className='needle';
+}
+if(map.spec){
+ row($('authored'),['Track','Nearest frame','ms','Local position · m','Rotation · °','Scale','Outgoing curve'],'th');
+ for(const t of map.spec.tracks)lane(t.target,t.keys);
+ if(map.spec.cues?.length)lane('Cues',map.spec.cues,true);
+ $('hint').textContent='Silent timeline render · Keys and cues jump to the nearest sampled frame. Arrow keys step one frame.';
+}else{$('lanes').hidden=true;$('info').hidden=true}
+$('scrub').oninput=()=>seek(Number($('scrub').value));$('rate').onchange=()=>film.playbackRate=Number($('rate').value);
+$('prev').onclick=()=>seek(index-1);$('next').onclick=()=>seek(index+1);
+$('play').onclick=()=>{if(!film.paused){film.pause();return}if(index===last)seek(0);film.play().catch(e=>$('error').textContent=e.message)};
+film.onplay=()=>{$('play').textContent='Pause'};film.onpause=()=>{$('play').textContent='Play'};
+film.onerror=()=>{$('error').textContent='Open this page alongside playback.mp4 in an H.264-capable browser.'};
+film.onended=()=>{draw(last);$('play').textContent='Replay'};
+film.onseeked=()=>draw(Math.floor(film.currentTime*fps+.001));
+function follow(_,metadata){
+ if(!film.paused)draw(Math.round(metadata.mediaTime*fps));
+ film.requestVideoFrameCallback(follow);
+}
+if(film.requestVideoFrameCallback)film.requestVideoFrameCallback(follow);
+else film.ontimeupdate=()=>{if(!film.paused)draw(Math.floor(film.currentTime*fps+.001))};
+document.onkeydown=e=>{if(['INPUT','SELECT','VIDEO'].includes(e.target.tagName))return;if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();seek(index+(e.key==='ArrowLeft'?-1:1))}};
+draw(0);
+</script>

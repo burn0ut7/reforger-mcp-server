@@ -8,7 +8,7 @@ Run after starting the intended server package on the configured shared HTTP end
 
 Use a new directory each time. The command connects to the existing authenticated server using the official MCP client; it does not launch a second data-store owner. It builds in a separate directory and never replaces the running server. Tokens are not written into reports.
 
-report.html is the readable tool matrix; report.json is the automation result. Exit 0 means acceptance passed, 1 means a failed probe, contract inventory mismatch or connection error, and 2 means incomplete coverage or unverified deployment identity. Automation must require exit 0 and updateSucceeded=true. Name coverage is compared to an explicit 61-tool inventory: newly advertised or missing tools fail the gate. Saved schemas are evidence, not automatic schema compatibility proof.
+report.html is the readable tool matrix; report.json is the automation result. Exit 0 means acceptance passed, 1 means a failed probe, contract inventory mismatch or connection error, and 2 means incomplete coverage or unverified deployment identity. Automation must require exit 0 and updateSucceeded=true. Name coverage is compared to an explicit 65-tool inventory: newly advertised or missing tools fail the gate. Saved schemas are evidence, not automatic schema compatibility proof.
 
 The current suite is intentionally an incomplete acceptance gate: it runs safe positive smoke checks for catalogue search/read/extraction (with byte hash verification), log reading, capture (PNG dimensions and ordered timestamps), native analysis queries and Workbench observations. Every other tool remains visible as blocked or not_tested. Passing a smoke check proves only the stated assertion, not all options or all related workflows.
 

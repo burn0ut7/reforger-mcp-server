@@ -10,7 +10,7 @@ using Windows.Storage.Streams;
 
 namespace ReforgerMcp;
 
-public sealed class WindowCapture(Configuration configuration) : IDisposable
+public sealed partial class WindowCapture(Configuration configuration) : IDisposable
 {
     private readonly object gate = new();
     private readonly SemaphoreSlim captureGate = new(1, 1);
@@ -213,6 +213,17 @@ public sealed class WindowCapture(Configuration configuration) : IDisposable
             { throw new InvalidOperationException("Window capture timed out after 10 seconds. The window may be unavailable or not rendering. No alternate backend was used."); }
         }
         finally { captureGate.Release(); }
+    }
+
+    internal void CheckWorkbenchWindow(string windowId, int processId)
+    {
+        lock (gate)
+        {
+            if (!selections.TryGetValue(windowId, out var selected) || selected.ProcessId != processId ||
+                selected.Window.Target != "workbench" || !Title(selected.Handle).StartsWith("World Editor", StringComparison.Ordinal))
+                throw new ArgumentException("Select this process's World Editor from capture_windows.");
+            Validate(selected);
+        }
     }
 
     private static void Validate(Selection selection)

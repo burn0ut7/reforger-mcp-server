@@ -9,7 +9,7 @@ Base implementation decisions on the installed dataset: scripts, API declaration
 
 ## Workflow
 
-For visual questions about the open world, prefer [edit-mode camera inspection](references/workbench-workflow.md#inspect-the-open-world-visually). Use `workbench_camera` with `capture_screenshot` for an overview, closer views and alternate angles as needed. Inspect each image and refine the view. Skip Play and recompilation for existing scene content.
+For visual questions about the open world, prefer [edit-mode camera inspection](references/workbench-workflow.md#inspect-the-open-world-visually). Use `workbench_camera` with `capture_screenshot` for an overview, closer views and alternate angles as needed. Inspect each image and refine the view. Skip Play and recompilation for existing scene content. Prefer screenshots. Use [video](references/workbench-workflow.md#scripted-motion-and-video) only for motion or timing. For particles and spatial sound use [timeline cues](references/workbench-workflow.md#particle-and-sound-cues) and prefer base-game sounds.
 
 Prefer direct edits or patches for small changes, including UI layouts; avoid unnecessarily complicated editing scripts.
 

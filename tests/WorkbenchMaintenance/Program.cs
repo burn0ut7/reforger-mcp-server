@@ -8,6 +8,9 @@ if (args.Length > 0) {
     return;
 }
 CameraChecks.Run();
+AnimationChecks.Run();
+MotionChecks.Run();
+VideoChecks.Run();
 PlayCallbackChecks.Run();
 RuntimeSetupChecks.Run();
 WorldCallbackChecks.Run();

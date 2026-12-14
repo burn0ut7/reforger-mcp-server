@@ -131,7 +131,7 @@ public sealed partial class WorkbenchSession(Configuration configuration, Workbe
         }, ct);
     }
 
-    private async Task<object> Start(Func<CancellationToken, object> operation, CancellationToken ct)
+    private async Task<object> Start(Func<CancellationToken, object> operation, CancellationToken ct, TimeSpan? timeout = null)
     {
         ct.ThrowIfCancellationRequested();
         OperationRecord record;
@@ -146,7 +146,7 @@ public sealed partial class WorkbenchSession(Configuration configuration, Workbe
             var started = process.StartTime.ToUniversalTime().Ticks;
             // Only completed entries are evicted. The native lane still protects uncertain work.
             if (operations.Count == OperationCapacity) operations.RemoveAt(0);
-            var work = Run(operation, CancellationToken.None, TimeSpan.FromSeconds(190));
+            var work = Run(operation, CancellationToken.None, timeout ?? TimeSpan.FromSeconds(190));
             record = new(Guid.NewGuid().ToString("N"), work, pid, started);
             operations.Add(record);
             _ = work.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);

@@ -24,12 +24,22 @@
 
   <ItemGroup>
     <None Update="Ghidra/ReforgerBridge.java" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="RST_MotionRecorderComponent.c" LogicalName="ReforgerMcp.MotionRecorder" />
+    <EmbeddedResource Include="chimeraInputCommon.conf" LogicalName="ReforgerMcp.StudioInput" />
+    <EmbeddedResource Include="chimeraInputCommon.conf.meta" LogicalName="ReforgerMcp.StudioInputMeta" />
+    <EmbeddedResource Include="RST_StudioDialog.c" LogicalName="ReforgerMcp.StudioDialog" />
+    <EmbeddedResource Include="RST_StudioTake.c" LogicalName="ReforgerMcp.StudioTake" />
+    <EmbeddedResource Include="RST_MotionStudio.c" LogicalName="ReforgerMcp.MotionStudio" />
+    <EmbeddedResource Include="RST_MotionStudio.layout" LogicalName="ReforgerMcp.StudioLayout" />
+    <EmbeddedResource Include="RST_MotionStudio.layout.meta" LogicalName="ReforgerMcp.StudioMeta" />
+    <EmbeddedResource Include="RST_TimelineClip.c" LogicalName="ReforgerMcp.AnimationDefinition" />
+    <EmbeddedResource Include="VideoReview.html" LogicalName="ReforgerMcp.VideoReview" />
     <EmbeddedResource Include="../../adapters/workbench/Scripts/WorkbenchGame/RST_Runtime.c" LogicalName="ReforgerMcp.RuntimeAdapter" />
     <EmbeddedResource Include="../../adapters/workbench/Scripts/WorkbenchGame/RST_EditorCamera.c" LogicalName="ReforgerMcp.EditorCameraAdapter" />
+    <EmbeddedResource Include="../../adapters/workbench/Scripts/WorkbenchGame/RST_AnimPlayer.c" LogicalName="ReforgerMcp.AnimationPlayer" />
+    <EmbeddedResource Include="../../adapters/workbench/Scripts/WorkbenchGame/RST_Animation.c" LogicalName="ReforgerMcp.AnimationAdapter" />
     <EmbeddedResource Include="../../adapters/workbench/Scripts/WorkbenchGame/RST_EditorChoices.c" LogicalName="ReforgerMcp.EditorChoicesAdapter" />
     <EmbeddedResource Include="../../adapters/workbench/Scripts/WorkbenchGame/RST_EntityReferenceEdit.c" LogicalName="ReforgerMcp.EntityReferenceEditAdapter" />
   </ItemGroup>
 
 </Project>
-
-
