@@ -77,7 +77,10 @@ internal sealed record AnimationClip(string Id, AnimationSpec Spec, int Duration
 
     private static int EngineMode(string? mode) => mode switch { "on" => 1, "off" => 2, _ => 0 };
     internal static bool ValidDrive(int[] d) => d is [0 or 1, >= 0 and <= 100000, >= 0 and <= 100,
-        >= -100 and <= 100, >= 0 and <= 100, >= -1 and <= 64, >= 0 and <= 100, 0 or 1];
+        >= -100 and <= 100, >= 0 and <= 100, >= -1 and <= 64, >= 0 and <= 100, 0 or 1, ..] &&
+        (d.Length == 8 || d.Length == 9 && d[8] == 0 ||
+        d.Length == 14 && d[8] is >= 1 and <= 4 && d[10] is >= 1 and <= 100000000 &&
+        d[11] is >= -100000 and <= 100000 && d[12] is >= -100000 and <= 100000 && d[13] is >= -100000 and <= 100000);
     private static string DriveText(int[] d, string separator) =>
         string.Join(separator, d.Select(n => n.ToString(CultureInfo.InvariantCulture)));
 

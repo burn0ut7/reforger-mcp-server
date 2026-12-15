@@ -17,6 +17,7 @@ internal sealed record MotionTake(AnimationClip Clip, float[] Origin, int Source
         effectiveFps = Math.Round((Samples - 1) * 1000d / (LastMs - FirstMs), 2), maxGapMs = MaxGapMs,
         maxPositionErrorM = PositionErrorM, maxAngleErrorDeg = AngleErrorDeg,
         gapWarning = MaxGapMs > 2200d / RequestedFps,
+        impactFrames = Clip.Spec.Tracks[0].Keys.Where(k => k.Drive?.Length == 14).Select(k => k.Ms).ToArray(),
         crew = Clip.Spec.Tracks[0].Crew, vehicle = Clip.Spec.Tracks[0].Vehicle, recordedControls = Clip.Spec.Tracks[0].Keys[0].Drive != null,
         scope = "Pose errors measure key reduction only. Vehicle physics, wheels, RPM, audio and particles are simulated during playback."
     };
@@ -70,9 +71,9 @@ internal sealed record MotionTake(AnimationClip Clip, float[] Origin, int Source
             || !(angleTolerance >= 0 && angleTolerance <= 90))
             throw new ArgumentException("Use a positive time range and tolerances of 0-10 metres, 0-90 degrees.");
         var header = reader.ReadLine()?.Split('|');
-        if (header is not (["RST1", _, _, _] or ["RST2", _, _, _, _, "car" or "heli"] or ["RST3", _, _, _, _, "car" or "heli", _]) ||
+        if (header is not (["RST1", _, _, _] or ["RST2", _, _, _, _, "car" or "heli"] or ["RST3" or "RST4", _, _, _, _, "car" or "heli", _]) ||
             Integer(header[2]) is < 1 or > 120 || Integer(header[3]) is < 2 or > MaxSamples)
-            throw new InvalidDataException("Invalid RST1/RST2/RST3 header.");
+            throw new InvalidDataException("Invalid RST1/RST2/RST3/RST4 header.");
         bool telemetry = header.Length >= 6;
         int intervals = header.Length == 7 ? Integer(header[6]) : 0;
         if (intervals is < 0 or > 128) throw new InvalidDataException("Invalid seat interval count.");
@@ -90,7 +91,7 @@ internal sealed record MotionTake(AnimationClip Clip, float[] Origin, int Source
         for (int i = 0; i < count; i++)
         {
             var a = reader.ReadLine()?.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (a == null || a.Length != (telemetry ? 16 : 8)) throw new InvalidDataException($"Incomplete sample {i}.");
+            if (a == null || (header[0] == "RST4" ? a.Length is not (17 or 22) : a.Length != (telemetry ? 16 : 8))) throw new InvalidDataException($"Incomplete sample {i}.");
             int ms = Integer(a[0]);
             if ((i == 0 && ms != 0) || ms <= prev || ms > 660000)
                 throw new InvalidDataException("Samples must increase strictly from zero.");
@@ -103,7 +104,7 @@ internal sealed record MotionTake(AnimationClip Clip, float[] Origin, int Source
             int[]? drive = null;
             if (telemetry)
             {
-                int[] values = new int[8];
+                int[] values = new int[a.Length - 8];
                 for (int j = 0; j < values.Length; j++)
                     if (!int.TryParse(a[8 + j], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out values[j]))
                         throw new InvalidDataException($"Invalid control at {ms} ms.");
@@ -181,7 +182,7 @@ internal sealed record MotionTake(AnimationClip Clip, float[] Origin, int Source
                 {
                     // Preserve discrete transitions at the recorded frame. Bound drift on analog inputs.
                     int[] start = a.Drive!, end = b.Drive!;
-                    if (d[0] != start[0] || d[5] != start[5] || d[7] != start[7])
+                    if (d.Length == 14 || d[0] != start[0] || d[5] != start[5] || d[7] != start[7])
                         score = float.PositiveInfinity;
                     for (int channel = 1; channel <= 6; channel++)
                     {

@@ -1,19 +1,75 @@
 #ifdef WORKBENCH
+[BaseContainerProps(), BaseContainerCustomStringTitleField("m_sName")]
+class RST_DropProp
+{
+	[Attribute("", UIWidgets.EditBox, "Short name in the recorder. Defaults to the asset name.")]
+	string m_sName;
+
+	[Attribute("", UIWidgets.ResourcePickerThumbnail, "Model or prop prefab. Uses its root mesh only.", "et xob")]
+	ResourceName m_sModel;
+
+	[Attribute("25", UIWidgets.EditBox, "Mass in kilograms.", "0.01 100000")]
+	float m_fMass;
+
+	[Attribute("1", UIWidgets.ComboBox, "Dynamic collision shape.", enums: {ParamEnum("Embedded", "0"), ParamEnum("Box", "1"), ParamEnum("Sphere", "2")})]
+	int m_iShape;
+
+	[Attribute("", UIWidgets.ResourceNamePicker, "Contact material for Box or Sphere. Leave empty for stone.", "gamemat")]
+	ResourceName m_sSurface;
+
+	[Attribute("0 0 0", UIWidgets.Coords, "Starting yaw, pitch and roll in degrees.")]
+	vector m_vAngles;
+
+	[Attribute("0 0 0", UIWidgets.Coords, "Initial world velocity in metres per second. Y is up.")]
+	vector m_vVelocity;
+
+	[Attribute("0 0 0", UIWidgets.Coords, "Initial spin around world axes in radians per second.")]
+	vector m_vSpin;
+
+	//------------------------------------------------------------------------------------------------
+	string Shape()
+	{
+		if (m_iShape == 0)
+			return "mesh";
+		if (m_iShape == 2)
+			return "sphere";
+		return "box";
+	}
+
+	//------------------------------------------------------------------------------------------------
+	string Label()
+	{
+		string label = m_sName;
+		if (label.IsEmpty())
+			label = RST_StudioTake.Label(m_sModel);
+		if (label.Length() > 20)
+			label = label.Substring(0, 19) + "…";
+		return "Drop " + label;
+	}
+}
+
 //! Optional local Workbench authoring console. One per world, never attached to a subject.
 modded class RST_MotionRecorderComponent
 {
 	[Attribute("1", UIWidgets.CheckBox, "Local recording panel in Workbench Play. F7 expands the controls.")]
 	protected bool m_bRST_Studio;
 
-	[Attribute("", UIWidgets.ResourceNamePicker, "Optional additional model in the drop menu.", "xob")]
+	[Attribute("", UIWidgets.Object, "Reusable props shown in F7 Source order. Add an entry for each model or variation.", category: "Prop drops")]
+	protected ref array<ref RST_DropProp> m_aDropProps;
+
+	[Attribute("", UIWidgets.ResourcePickerThumbnail, "Optional single prop. Uses the same defaults as Copy prop.", "et xob", category: "Prop drops")]
 	protected ResourceName m_sRST_DropMesh;
 
-	[Attribute("100", UIWidgets.EditBox, "Custom drop mass in kg.", "0.01 100000")]
+	[Attribute("100", UIWidgets.EditBox, "Copied or single prop mass in kg.", "0.01 100000", category: "Prop drops")]
 	protected float m_fRST_Mass;
 
-	[Attribute("1", UIWidgets.ComboBox, "Custom drop collision.", enums: {ParamEnum("Embedded", "0"), ParamEnum("Box", "1"), ParamEnum("Sphere", "2")})]
+	[Attribute("1", UIWidgets.ComboBox, "Copied or single prop collision.", enums: {ParamEnum("Embedded", "0"), ParamEnum("Box", "1"), ParamEnum("Sphere", "2")}, category: "Prop drops")]
 	protected int m_iRST_Shape;
 
+	protected ref array<ref RST_DropProp> m_RST_Props = {};
+	protected ref RST_DropProp m_RST_Copied;
+	protected static const int RST_COPY = 4;
+	protected static const int RST_FIRST_PROP = 5;
 	protected Widget m_RST_Hud;
 	protected ref RST_StudioTake m_RST_Take;
 	protected ref RST_TimelinePlayer m_RST_Preview;
@@ -63,6 +119,16 @@ modded class RST_MotionRecorderComponent
 			return;
 		}
 		m_RST_Mini = m_RST_Hud;
+		if (m_aDropProps)
+		{
+			foreach (RST_DropProp prop : m_aDropProps)
+			{
+				if (prop && !prop.m_sModel.IsEmpty())
+					m_RST_Props.Insert(prop);
+			}
+		}
+		if (!m_sRST_DropMesh.IsEmpty())
+			m_RST_Props.Insert(RST_SingleProp(m_sRST_DropMesh));
 		m_RST_Mini.SetVisible(RST_CanShow());
 		m_RST_Input = GetGame().GetInputManager();
 		if (m_RST_Input)
@@ -199,15 +265,66 @@ modded class RST_MotionRecorderComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
-	protected bool RST_Custom()
+	protected RST_DropProp RST_SingleProp(ResourceName model)
 	{
-		return m_RST_Source == 4 && !m_sRST_DropMesh.IsEmpty();
+		RST_DropProp prop = new RST_DropProp();
+		prop.m_sModel = model;
+		prop.m_fMass = m_fRST_Mass;
+		prop.m_iShape = m_iRST_Shape;
+		return prop;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected int RST_SourceCount()
+	{
+		int count = RST_FIRST_PROP + m_RST_Props.Count();
+		if (!m_sTarget.IsEmpty() && m_sTarget != "@vehicle")
+			count++;
+		return count;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected RST_DropProp RST_Prop()
+	{
+		int index = m_RST_Source - RST_FIRST_PROP;
+		if (index < 0 || index >= m_RST_Props.Count())
+			return null;
+		return m_RST_Props[index];
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void RST_CopyProp()
+	{
+		vector point;
+		IEntity hit;
+		if (!RST_Aim(point, hit) || !hit || !hit.GetVObject() || hit.IsInherited(ChimeraCharacter) || hit.IsInherited(Vehicle))
+		{
+			RST_Message("Aim at a prop");
+			return;
+		}
+		ResourceName model = hit.GetVObject().GetResourceName();
+		if (model.IsEmpty() || !model.GetPath().EndsWith(".xob"))
+		{
+			RST_Message("No model on this prop");
+			return;
+		}
+		if (!m_RST_Copied)
+		{
+			m_RST_Copied = RST_SingleProp(model);
+			m_RST_Props.Insert(m_RST_Copied);
+		}
+		m_RST_Copied.m_sModel = model;
+		m_RST_Copied.m_vAngles = hit.GetYawPitchRoll();
+		m_RST_Source = RST_FIRST_PROP + m_RST_Props.Find(m_RST_Copied);
+		RST_Message("Copied. Aim at drop point");
+		if (m_RST_Expanded)
+			RST_Panel();
 	}
 
 	//------------------------------------------------------------------------------------------------
 	protected bool RST_DropMode()
 	{
-		return m_RST_Source == 2 || m_RST_Source == 3 || RST_Custom();
+		return m_RST_Source == 2 || m_RST_Source == 3 || m_RST_Source == RST_COPY || RST_Prop() != null;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -222,6 +339,11 @@ modded class RST_MotionRecorderComponent
 		{
 			Cancel();
 			RST_Message("Arm cancelled");
+			return;
+		}
+		if (m_RST_Source == RST_COPY)
+		{
+			RST_CopyProp();
 			return;
 		}
 		RST_Clear();
@@ -246,16 +368,13 @@ modded class RST_MotionRecorderComponent
 				shape = "mesh";
 				mass = 25;
 			}
-			if (RST_Custom())
+			RST_DropProp prop = RST_Prop();
+			if (prop)
 			{
-				mesh = m_sRST_DropMesh;
-				mass = m_fRST_Mass;
-				if (m_iRST_Shape == 0)
-					shape = "mesh";
-				if (m_iRST_Shape == 2)
-					shape = "sphere";
+				result = DropProp(prop.m_sModel, point, prop.m_vAngles, prop.m_vVelocity, prop.m_vSpin, prop.m_fMass, m_iFps, limit, prop.Shape(), prop.m_sSurface);
 			}
-			result = Drop(mesh, point, vector.Zero, vector.Zero, vector.Zero, mass, m_iFps, limit, shape);
+			else
+				result = Drop(mesh, point, vector.Zero, vector.Zero, vector.Zero, mass, m_iFps, limit, shape);
 		}
 		else
 		{
@@ -269,14 +388,17 @@ modded class RST_MotionRecorderComponent
 				}
 				target = "@pinned";
 			}
-			if (m_RST_Source >= 4)
+			if (m_RST_Source >= RST_FIRST_PROP)
 				target = m_sTarget;
 			result = StartRecording(target, m_iFps, limit, m_RST_Move);
 		}
 		if (!Busy())
 		{
 			Print("Motion Studio " + result);
-			RST_Message("Capture failed. Check source");
+			if (RST_DropMode())
+				RST_Message(result);
+			else
+				RST_Message("Capture failed. Check source");
 		}
 		else if (m_RST_Expanded)
 			RST_Panel();
@@ -351,11 +473,7 @@ modded class RST_MotionRecorderComponent
 			direction = 1;
 		if (m_RST_Row == 0)
 		{
-			int choices = 4;
-			if (!m_sRST_DropMesh.IsEmpty())
-				choices++;
-			if (m_sTarget != "@vehicle" && !m_sTarget.IsEmpty())
-				choices++;
+			int choices = RST_SourceCount();
 			m_RST_Source = (m_RST_Source + direction + choices) % choices;
 			m_RST_Pin = null;
 			return;
@@ -492,7 +610,7 @@ modded class RST_MotionRecorderComponent
 				RST_Refresh("");
 				return;
 			case "source":
-				if (value < 0 || value > 3)
+				if (value < 0 || value >= RST_SourceCount())
 				{
 					RST_Message("Invalid source");
 					return;
@@ -586,17 +704,33 @@ modded class RST_MotionRecorderComponent
 		if (!m_RST_Hud)
 			return "Studio unavailable";
 		RST_Sync();
-		if (op != "status")
+		if (op != "status" && op != "sources")
 			RST_Action(op, value);
 		RST_Sync();
 		RST_Draw();
 		string s = Status() + " takes=" + m_RST_Files.Count() + " panel=" + m_RST_Expanded + " row=" + m_RST_Row + " source=" + m_RST_Source;
 		s += " available=" + RST_CanShow() + " bar=" + m_RST_Mini.IsVisible();
+		s += " sources=" + RST_SourceCount();
+		if (op == "sources")
+		{
+			s += " 0=vehicle 1=aimed 2=boulder 3=crate 4=copy";
+			foreach (int i, RST_DropProp option : m_RST_Props)
+				s += string.Format(" %1=%2", RST_FIRST_PROP + i, option.m_sModel);
+			if (RST_SourceCount() > RST_FIRST_PROP + m_RST_Props.Count())
+				s += string.Format(" %1=%2", RST_SourceCount() - 1, m_sTarget);
+		}
+		RST_DropProp prop = RST_Prop();
+		if (prop)
+			s += string.Format(" prop=%1 massKg=%2 shape=%3 heightM=%4 surface=%5", prop.m_sModel, prop.m_fMass, prop.Shape(), m_RST_Heights[m_RST_Height], prop.m_sSurface);
 		RST_StudioTake t = m_RST_Take;
 		if (t)
 			s += string.Format(" selected=%1 inMs=%2 outMs=%3 frame=%4 ms=%5", t.m_sPath, t.m_aTimes[t.m_iIn], t.m_aTimes[t.m_iOut], t.m_iCursor, t.m_aTimes[t.m_iCursor]);
 		if (m_RST_Preview)
+		{
 			s += " preview=" + m_RST_Preview.m_sState;
+			RST_TimelineTrack track = m_RST_Preview.m_aTracks[0];
+			s += " impactSounds=" + track.m_iImpactStarts + " impactFailures=" + track.m_iImpactFailures;
+		}
 		if (m_RST_Input)
 		{
 			array<string> keys = {};
@@ -834,11 +968,16 @@ modded class RST_MotionRecorderComponent
 			source = "Drop boulder";
 		if (m_RST_Source == 3)
 			source = "Drop crate";
-		if (m_RST_Source >= 4)
+		if (m_RST_Source == RST_COPY)
+			source = "Copy prop";
+		if (m_RST_Source >= RST_FIRST_PROP)
 			source = m_sTarget;
-		if (RST_Custom())
-			source = "Drop " + RST_StudioTake.Label(m_sRST_DropMesh);
+		RST_DropProp prop = RST_Prop();
+		if (prop)
+			source = prop.Label();
 		string state = "Ready";
+		if (prop && m_RST_Expanded)
+			state = string.Format("Ready   /   %1 kg   /   %2", prop.m_fMass, prop.Shape());
 		string time = "0.000 s";
 		string record = "Start recording";
 		string play = "Play";
@@ -858,7 +997,9 @@ modded class RST_MotionRecorderComponent
 				play = "Replay";
 			}
 		}
-		if (RST_DropMode())
+		if (m_RST_Source == RST_COPY)
+			record = "Copy model at crosshair";
+		else if (RST_DropMode())
 			record = "Drop at crosshair and record";
 		else if (m_RST_Source == 1)
 			record = "Record object at crosshair";

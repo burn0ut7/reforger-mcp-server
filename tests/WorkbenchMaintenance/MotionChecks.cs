@@ -59,6 +59,15 @@ internal static class MotionChecks
         const string actor = "{AABBCCDDEEFF1234}Characters/Example.et";
         var occupied = drive.Replace("RST2", "RST3").Replace("|car", "|car|2")
             + $"\nS|PilotCompartment|0|0|-1|{actor}\nS|Cargo|1|16|50|{actor}";
+        var crash = string.Join("\n", occupied.Replace("RST3", "RST4").Split('\n').Select((row, i) =>
+            i == 2 ? row + " 2 300 19000 -500 220 1000" : i is >= 1 and <= 4 ? row + " 0" : row));
+        var impact = MotionTake.Parse(new StringReader(crash), "Crash", positionTolerance: 10, angleTolerance: 90).Clip;
+        Check(impact.Spec.Tracks[0].Keys.Single(k => k.Ms == 16).Drive is [.., 2, 300, 19000, -500, 220, 1000]);
+        Check(impact.ConfigText().Contains("2 300 19000 -500 220 1000 }") &&
+            AnimationClip.Compile(impact.Json, true).Id == impact.Id);
+        Check(!MotionTake.Parse(new StringReader(crash), "After", fromMs: 33).Clip.Spec.Tracks[0].Keys.Any(k => k.Drive?.Length == 14));
+        Reject(() => MotionTake.Parse(new StringReader(crash.Replace("2 300 19000", "5 300 19000")), "Bad"));
+        Reject(() => MotionTake.Parse(new StringReader(crash.Replace("2 300 19000", "2 300 -12")), "Bad"));
         var seated = MotionTake.Parse(new StringReader(occupied), "Crew").Clip;
         Check(seated.Records[1] == $"S|PilotCompartment|0|0|-1|{actor}" &&
             seated.ConfigText().Contains("m_sSeat \"Cargo\"") && AnimationClip.Compile(seated.Json, true).Id == seated.Id);
@@ -108,6 +117,12 @@ internal static class MotionChecks
             Check(MotionTake.Read(newest, "Manual").LastMs == 306000);
             Check(System.Text.Json.JsonSerializer.Serialize(MotionTools.Describe(newest)).Contains("306000"));
             Reject(() => MotionTake.Parse(new StringReader(data.Replace("90 509", "660001 509")), "Bad"));
+            var prefab = Directory.GetFiles(root, "MotionRecorder.et", SearchOption.AllDirectories).Single();
+            Check(File.Exists(prefab + ".meta") && File.ReadAllText(prefab).Contains("m_aDropProps"));
+            Check(MotionTools.ValidDropResource("{D7F69BF7D2DCA0A8}Prefabs/Props/Industrial/Pallets/Pallet_01.et"));
+            Check(MotionTools.ValidDropResource("{A37F3027FD5051FD}Assets/Props/Industrial/Pallets/Pallet_01.xob"));
+            Check(!MotionTools.ValidDropResource("{D7F69BF7D2DCA0A8}Prefabs/../Bad.et") &&
+                !MotionTools.ValidDropResource("{D7F69BF7D2DCA0A8}Worlds/MotionLab.ent"));
             var input = File.ReadAllText(Directory.GetFiles(root, "chimeraInputCommon.conf", SearchOption.AllDirectories).Single());
             var panel = File.ReadAllText(Directory.GetFiles(root, "RST_MotionStudio.c", SearchOption.AllDirectories).Single());
             Check(input.Contains("keyboard:KC_F7") && input.Contains("Action RST_ToggleMotionStudio") &&

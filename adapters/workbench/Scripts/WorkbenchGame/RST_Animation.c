@@ -305,6 +305,8 @@ class RST_Animation : NetApiHandler
 				continue;
 			}
 
+			result.soundStarts += track.m_iImpactStarts;
+			result.effectFailures += track.m_iImpactFailures;
 			RST_AnimationPose pose = new RST_AnimationPose();
 			pose.target = track.m_sTarget;
 			if (track.m_Vehicle && track.m_Vehicle.m_Controller)

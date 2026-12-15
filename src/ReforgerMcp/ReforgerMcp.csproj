@@ -24,6 +24,8 @@
 
   <ItemGroup>
     <None Update="Ghidra/ReforgerBridge.java" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="MotionRecorder.et" LogicalName="ReforgerMcp.RecorderPrefab" />
+    <EmbeddedResource Include="MotionRecorder.et.meta" WithCulture="false" LogicalName="ReforgerMcp.RecorderPrefabMeta" />
     <EmbeddedResource Include="RST_MotionRecorderComponent.c" LogicalName="ReforgerMcp.MotionRecorder" />
     <EmbeddedResource Include="chimeraInputCommon.conf" LogicalName="ReforgerMcp.StudioInput" />
     <EmbeddedResource Include="chimeraInputCommon.conf.meta" LogicalName="ReforgerMcp.StudioInputMeta" />

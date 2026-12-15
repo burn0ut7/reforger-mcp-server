@@ -53,7 +53,8 @@ class RST_StudioTake
 		int n = m_aHeader.Count();
 		if (n != 4 && n != 6 && n != 7)
 			return false;
-		if ((n == 4 && m_aHeader[0] != "RST1") || (n == 6 && m_aHeader[0] != "RST2") || (n == 7 && m_aHeader[0] != "RST3"))
+		bool impacts = m_aHeader[0] == "RST4";
+		if ((n == 4 && m_aHeader[0] != "RST1") || (n == 6 && m_aHeader[0] != "RST2") || (n == 7 && m_aHeader[0] != "RST3" && !impacts))
 			return false;
 		int count = m_aHeader[3].ToInt();
 		if (count < 2 || count > 72002 || m_aHeader[2].ToInt() < 1 || m_aHeader[2].ToInt() > 120)
@@ -75,7 +76,16 @@ class RST_StudioTake
 				return false;
 			values.Clear();
 			line.Split(" ", values, false);
-			if (values.Count() != columns)
+			if (impacts)
+			{
+				if (values.Count() != 17 && values.Count() != 22)
+					return false;
+				if (values.Count() == 17 && values[16] != "0")
+					return false;
+				if (values.Count() == 22 && (values[16].ToInt() < 1 || values[16].ToInt() > 4 || values[18].ToInt() <= 0))
+					return false;
+			}
+			else if (values.Count() != columns)
 				return false;
 			int ms = values[0].ToInt();
 			if (ms.ToString() != values[0] || (i == 0 && ms != 0) || ms <= last || ms > 660000 || values[7].ToFloat() <= 0)
@@ -233,10 +243,10 @@ class RST_StudioTake
 			previous = angles;
 			key.m_vRotation = angles;
 			key.m_fScale = a[7].ToFloat();
-			if (a.Count() == 16)
+			if (a.Count() >= 16)
 			{
 				key.m_aDrive = {};
-				for (int channel = 8; channel < 16; channel++)
+				for (int channel = 8; channel < a.Count(); channel++)
 					key.m_aDrive.Insert(a[channel].ToInt());
 			}
 			track.m_aKeys.Insert(key);

@@ -1,3 +1,25 @@
+//! Listen only on the recorded instance, after the game has selected the audible contact.
+modded class SCR_ImpactEffectComponent
+{
+	protected ref ScriptInvoker m_RST_Impact;
+
+	//------------------------------------------------------------------------------------------------
+	ScriptInvoker RST_OnImpactSound()
+	{
+		if (!m_RST_Impact)
+			m_RST_Impact = new ScriptInvoker();
+		return m_RST_Impact;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override protected void PlayImpactSoundOffset(SCR_EImpactSoundEvent eventIndex, vector offset, int surface, float collisionDM)
+	{
+		super.PlayImpactSoundOffset(eventIndex, offset, surface, collisionDM);
+		if (m_RST_Impact)
+			m_RST_Impact.Invoke(eventIndex, offset, surface, collisionDM);
+	}
+}
+
 //! Sparse seat history. Runtime references never enter the recording.
 class RST_RecordedSeat
 {
@@ -54,6 +76,10 @@ class RST_MotionRecorderComponent : ScriptComponent
 	protected string m_sKind;
 	protected VehicleWheeledSimulation m_Wheels;
 	protected VehicleHelicopterSimulation m_Rotors;
+	protected SCR_ImpactEffectComponent m_ImpactSource;
+	protected string m_sImpact;
+	protected int m_iImpactMomentum, m_iImpactCount;
+	protected bool m_bImpactChannel;
 	protected string m_sSelector;
 	protected int m_iRate;
 	protected int m_iDuration;
@@ -101,7 +127,7 @@ class RST_MotionRecorderComponent : ScriptComponent
 	{
 		string status = string.Format("state=%1 samples=%2 elapsedMs=%3 maxGapMs=%4 file=%5 mesh=%6", m_sState, m_aRows.Count(), m_iLast, m_iMaxGap, m_sPath, m_sMesh);
 		bool protectedDriver = m_DriverDamage && !m_DriverDamage.IsDamageHandlingEnabled();
-		return status + " durationMs=" + m_iDuration + " driverProtected=" + protectedDriver + " subjectLost=" + (m_sState == "recording" && !m_Subject) + " partsSaved=" + m_iParts;
+		return status + " durationMs=" + m_iDuration + " driverProtected=" + protectedDriver + " subjectLost=" + (m_sState == "recording" && !m_Subject) + " partsSaved=" + m_iParts + " impacts=" + m_iImpactCount;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -163,6 +189,10 @@ class RST_MotionRecorderComponent : ScriptComponent
 		m_iRate = fps;
 		m_iDuration = durationMs;
 		m_iParts = 0;
+		m_bImpactChannel = false;
+		m_iImpactCount = 0;
+		m_iImpactMomentum = 0;
+		m_sImpact = "";
 		m_iLast = 0;
 		m_iMaxGap = 0;
 		m_iSlot = 0;
@@ -194,6 +224,12 @@ class RST_MotionRecorderComponent : ScriptComponent
 			return;
 
 		m_sPrefab = subject.GetPrefabData().GetPrefabName();
+		m_ImpactSource = SCR_ImpactEffectComponent.Cast(subject.FindComponent(SCR_ImpactEffectComponent));
+		if (m_ImpactSource)
+		{
+			m_bImpactChannel = true;
+			m_ImpactSource.RST_OnImpactSound().Insert(CaptureImpact);
+		}
 		BaseCompartmentManagerComponent manager = BaseCompartmentManagerComponent.Cast(subject.FindComponent(BaseCompartmentManagerComponent));
 		if (!manager)
 			return;
@@ -278,6 +314,18 @@ class RST_MotionRecorderComponent : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! Retain the strongest contact between samples. Offset is vehicle-local, stored in millimetres.
+	protected void CaptureImpact(SCR_EImpactSoundEvent eventIndex, vector offset, int surface, float collisionDM)
+	{
+		int momentum = Math.Round(Math.Clamp(collisionDM, 1, 100000000));
+		if (momentum <= m_iImpactMomentum || m_sState != "recording")
+			return;
+		m_iImpactMomentum = momentum;
+		m_sImpact = string.Format(" %1 %2 %3 %4 %5 %6", eventIndex + 1, surface, momentum,
+			Math.Round(offset[0] * 1000), Math.Round(offset[1] * 1000), Math.Round(offset[2] * 1000));
+	}
+
+	//------------------------------------------------------------------------------------------------
 	protected string DriveSample()
 	{
 		if (m_sPrefab.IsEmpty())
@@ -307,7 +355,16 @@ class RST_MotionRecorderComponent : ScriptComponent
 			rpm = Math.Round(Math.AbsFloat(m_Rotors.RotorGetRPM(0)));
 		}
 
-		return string.Format(" %1 %2 %3 %4 %5 %6 %7 %8", engine, rpm, throttle, steer, brake, gear, clutch, hand);
+		string row = string.Format(" %1 %2 %3 %4 %5 %6 %7 %8", engine, rpm, throttle, steer, brake, gear, clutch, hand);
+		if (!m_bImpactChannel)
+			return row;
+		if (m_iImpactMomentum == 0)
+			return row + " 0";
+		m_iImpactCount++;
+		m_iImpactMomentum = 0;
+		row += m_sImpact;
+		m_sImpact = "";
+		return row;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -398,7 +455,18 @@ class RST_MotionRecorderComponent : ScriptComponent
 			ms -= m_iLast;
 			string last = m_aRows[m_aRows.Count() - 1];
 			m_aRows.Clear();
-			m_aRows.Insert("0" + last.Substring(last.IndexOf(" "), last.Length() - last.IndexOf(" ")));
+			int space = last.IndexOf(" ");
+			// Do not repeat a boundary impact in the next part.
+			if (m_bImpactChannel)
+			{
+				array<string> fields = {};
+				last.Split(" ", fields, false);
+				last = fields[0];
+				for (int field = 1; field < 16; field++)
+					last += " " + fields[field];
+				last += " 0";
+			}
+			m_aRows.Insert("0" + last.Substring(space, last.Length() - space));
 			array<ref RST_RecordedSeat> continuing = {};
 			foreach (RST_RecordedSeat rider : m_aCurrent)
 			{
@@ -427,6 +495,9 @@ class RST_MotionRecorderComponent : ScriptComponent
 	protected void Release(string state)
 	{
 		ReleaseDriver();
+		if (m_ImpactSource)
+			m_ImpactSource.RST_OnImpactSound().Remove(CaptureImpact);
+		m_ImpactSource = null;
 		if (GetGame() && GetGame().GetCallqueue())
 			GetGame().GetCallqueue().Remove(Tick);
 		if (m_Owned)
@@ -513,7 +584,12 @@ class RST_MotionRecorderComponent : ScriptComponent
 		if (m_sPrefab.IsEmpty())
 			file.WriteLine("RST1|" + header);
 		else
-			file.WriteLine("RST3|" + header + "|" + m_sPrefab + "|" + m_sKind + "|" + m_aHistory.Count().ToString());
+		{
+			string version = "RST3";
+			if (m_bImpactChannel)
+				version = "RST4";
+			file.WriteLine(version + "|" + header + "|" + m_sPrefab + "|" + m_sKind + "|" + m_aHistory.Count().ToString());
+		}
 		foreach (string row : m_aRows)
 			file.WriteLine(row);
 		foreach (RST_RecordedSeat rider : m_aHistory)
@@ -525,7 +601,7 @@ class RST_MotionRecorderComponent : ScriptComponent
 
 	//------------------------------------------------------------------------------------------------
 #ifdef WORKBENCH
-	protected Physics MakeBody(float mass, string shape)
+	protected Physics MakeBody(float mass, string shape, ResourceName surface)
 	{
 		if (shape == "mesh")
 		{
@@ -552,7 +628,9 @@ class RST_MotionRecorderComponent : ScriptComponent
 		if (!geom)
 			return null;
 
-		ref PhysicsGeomDef geoms[] = {PhysicsGeomDef("Proxy", geom, "{D745FD8FC67DB26A}Common/Materials/Game/stone.gamemat", EPhysicsLayerDefs.Dynamic)};
+		if (surface.IsEmpty())
+			surface = "{D745FD8FC67DB26A}Common/Materials/Game/stone.gamemat";
+		ref PhysicsGeomDef geoms[] = {PhysicsGeomDef("Proxy", geom, surface, EPhysicsLayerDefs.Dynamic)};
 		geoms[0].Frame[3] = center;
 		Physics proxy = Physics.CreateDynamicEx(m_Owned, center, mass, geoms);
 		if (proxy)
@@ -564,14 +642,33 @@ class RST_MotionRecorderComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	string Drop(string mesh, vector position, vector angles, vector velocity, vector spin, float mass, int fps, int durationMs, string shape)
 	{
+		return DropProp(mesh, position, angles, velocity, spin, mass, fps, durationMs, shape, "");
+	}
+
+	//------------------------------------------------------------------------------------------------
+	string DropProp(string mesh, vector position, vector angles, vector velocity, vector spin, float mass, int fps, int durationMs, string shape, ResourceName surface)
+	{
 #ifdef WORKBENCH
 		string error = Validate(fps, durationMs);
 		if (!error.IsEmpty())
 			return error;
-		if (!Replication.IsServer() || mass < 0.01 || mass > 100000 || !mesh.EndsWith(".xob") || velocity.Length() > 100 || spin.Length() > 100)
-			return "Expected a mesh, valid mass, bounded velocity and server Play";
+		if (!Replication.IsServer())
+			return "Drop requires server Play";
+		if (mass < 0.01 || mass > 100000 || velocity.Length() > 100 || spin.Length() > 100)
+			return "Invalid mass, speed or spin";
+		if (shape != "mesh" && shape != "box" && shape != "sphere")
+			return "Invalid collision shape";
+		if (shape != "mesh" && !surface.IsEmpty() && !surface.GetPath().EndsWith(".gamemat"))
+			return "Invalid contact material";
+		if (!mesh.EndsWith(".xob") && !mesh.EndsWith(".et"))
+			return "Select a model or prop prefab";
 
-		Resource asset = Resource.Load(mesh);
+		// Use only the root model, as stored in the take. Never instantiate prefab logic.
+		ResourceName model;
+		string remap;
+		if (!SCR_Global.GetModelAndRemapFromResource(mesh, model, remap) || !model.GetPath().EndsWith(".xob"))
+			return "No root model. Pick an XOB";
+		Resource asset = Resource.Load(model);
 		if (!asset || !asset.IsValid() || !asset.GetResource() || !asset.GetResource().ToVObject())
 			return "Invalid mesh";
 
@@ -586,12 +683,14 @@ class RST_MotionRecorderComponent : ScriptComponent
 		m_Owned.SetFlags(EntityFlags.VISIBLE);
 		m_Owned.SetTransform(pose);
 		m_Owned.Update();
-		Physics body = MakeBody(mass, shape);
+		Physics body = MakeBody(mass, shape, surface);
 		if (!body || body.GetNumGeoms() == 0 || !body.HasInteractionEnabled(EPhysicsLayerDefs.Terrain))
 		{
 			delete m_Owned;
 			m_Owned = null;
-			return "No terrain-compatible collision geometry. Try box or sphere.";
+			if (shape == "mesh")
+				return "No collision. Try Box";
+			return "Cannot fit collision shape";
 		}
 
 		body.SetActive(ActiveState.ACTIVE);

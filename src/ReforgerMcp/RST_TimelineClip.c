@@ -17,7 +17,7 @@ class RST_Keyframe
 	[Attribute("0", UIWidgets.ComboBox, "Interpolation from this key to the next.", enums: {ParamEnum("Linear", "0"), ParamEnum("Smooth", "1"), ParamEnum("Ease in", "2"), ParamEnum("Ease out", "3"), ParamEnum("Hold", "4")})]
 	int m_iEase;
 
-	[Attribute("", UIWidgets.Auto, "Recorded engine, RPM, throttle, steering, brake, gear, clutch and handbrake. Inputs are integer percentages.")]
+	[Attribute("", UIWidgets.Auto, "Engine, RPM, throttle, steering, brake, gear, clutch, handbrake. Optional impact type, surface, momentum and local XYZ in mm.")]
 	ref array<int> m_aDrive;
 }
 
@@ -169,6 +169,8 @@ class RST_ConfiguredPlayer : RST_TimelinePlayer
 						track.m_Vehicle = new RST_TimelineVehicle();
 						track.m_Vehicle.m_sPrefab = source.m_sVehicle;
 						track.m_Vehicle.m_iEngine = source.m_iEngine;
+						track.m_bImpactAudio = sound;
+						track.m_fSourceSpeed = speed;
 					}
 					else if (!track.m_sMesh.GetPath().EndsWith(".xob"))
 						return false;
@@ -203,7 +205,7 @@ class RST_ConfiguredPlayer : RST_TimelinePlayer
 						return false;
 					if (frame.m_aDrive && !frame.m_aDrive.IsEmpty())
 					{
-						if (!track.m_Vehicle || frame.m_aDrive.Count() != 8)
+						if (!track.m_Vehicle || !RST_TimelineTrack.ValidChannels(frame.m_aDrive))
 							return false;
 						key.m_aDrive = frame.m_aDrive;
 					}

@@ -30,9 +30,32 @@ Use the arrows next to **Source**, **Start** and **Limit**. **Until stopped** is
 | Aimed vehicle or prop | Look at a specific vehicle or model in the world before opening the menu. Click **Record object at crosshair**. The recorder keeps that object selected as you look away. This works for unnamed objects and AI vehicles. |
 | Named target | Set **Target** on the recorder to the exact world entity name. That name appears as another source. Useful for an AI route or a subject you cannot see. |
 | Drop crate or Drop boulder | Aim at a clear surface, choose **Drop height** and click **Drop at crosshair and record**. A temporary physics object appears above that point. It can hit other objects and is removed at the end. |
-| Custom drop | Assign an additional .xob, mass and collision shape on the recorder. Choose it with the source arrows. Box and sphere are approximations for models without suitable dynamic collision. |
+| Copy prop | Sample a model at the crosshair, then aim somewhere else to drop a copy. |
+| Drop metal barrel, wooden pallet, chair or another preset | Choose an entry configured on the recorder in Workbench. Each has its own physics settings. |
 
 Click **Stop & save** on the compact bar with a free cursor, or reopen the panel with F7 and click **Stop and save**. Exiting, changing seats, dying or respawning leaves the recorder on the original vehicle. If the vehicle itself disappears, **Subject gone** means Stop can save the available frames. **Cancel waiting** disarms before the first frame. Check for **Take saved**. Recording again creates a separate file.
+
+#### Customize a drop
+
+**Save a reusable prop in Workbench**
+
+1. Stop Play. In World Editor select **MotionRecorder** and expand **RST_MotionRecorderComponent → Prop drops → Drop Props**. Use **+** for a new entry or edit an example on the world instance.
+2. Give it a short name and pick a **Model** in the thumbnail picker. Choose an installed `.xob` model or a `.et` prop prefab with a root mesh. Only the root model is used. Attached pieces, scripts, material overrides and inventory are left out. Use **Aimed vehicle or prop** to record an existing object in motion.
+3. Set **Mass** in kilograms and **Shape**. Start with **Box** for most props, **Sphere** for round props, or **Embedded** for models with suitable dynamic collision. **Surface** sets the contact material for Box or Sphere. The fallback is stone. These settings affect capture. Playback uses the recorded motion and its own collision settings.
+4. Optionally set **Angles** in yaw, pitch and roll degrees, **Velocity** in world metres per second and **Spin** in radians per second. Y is up. Save the world and start Play.
+5. Aim at a clear landing spot. Press **F7** in gameplay or Game Master, choose **Drop** followed by your prop's name with the **Source** arrows, set **Drop height** and click **Drop at crosshair and record**. Use **Stop and save** to finish.
+
+**Copy a model in Play**
+
+Aim at a prop, press **F7**, choose **Copy prop** and click **Copy model at crosshair**. The panel closes. Aim at the landing spot and reopen F7. The copied model is already selected. Choose the height and start the drop. This copies the model and its orientation at standard size. The original stays in place. A new copy replaces the previous temporary choice. To keep it for other sessions, add it to **Drop Props** in Workbench.
+
+#### Vehicle impact audio
+
+New vehicle takes with the base game impact component use RST4. The recorder listens for the game's front, side, roof and underside impact sounds. It keeps the strongest event between samples, with its surface, change in momentum and position relative to the vehicle. During playback the replica plays its own spatial sound. This works with playback collision off. Leave **Sound** enabled on the mission component. Scrubbing and late joins skip earlier impacts.
+
+For older vehicle takes and hard stops without a native sound event, the player can estimate an impact from an abrupt, sustained loss of speed. Estimates can miss glancing hits, light bumps and contacts very close to the ends of a cut. A visual-only mesh has no vehicle sound component. Crash audio does not recreate damage, deformation or separate rotor strikes.
+
+Check `impacts` during capture, `impactFrames` in the import result (milliseconds) and `impactSounds` and `impactFailures` during Studio preview. Check from near the path. Distance and the game's audio mix affect audibility.
 
 #### Watch and trim
 
@@ -59,6 +82,8 @@ Use `action="studio"` with the Workbench process ID and `command="status"` to in
 The MCP default is `durationMs=0`, which waits for `finish`. Timed captures arm for up to five minutes and sample for 0.1 to 120 seconds. Both modes sample at up to 120 Hz, subject to actual frame rate. A stationary subject must move about 2.5 cm or rotate about half a degree when waiting is enabled. A vehicle settling at spawn can trigger this. Arm after settling for a precise start. The clock uses actual game milliseconds. A new target cannot take over a running recording. If the subject is removed, the last valid sample is retained until Stop or the selected timer. At least two samples are required. A failed file open leaves the take available for another finish attempt. Cancel discards the current unsaved take.
 
 ### Drop a prop
+
+MCP can set `action="studio", command="sources"` to list the current choices. Use `command="source"` with the returned index as `value`. Source 4 uses the first Record click to copy and the next to drop. Source 5 onward depends on the Workbench list. For a one-off drop pass a GUID-qualified `.xob` or `.et` prop to `action="drop"` in the `mesh` argument. No preset is required.
 
 Use an empty area in embedded Play. This action creates a real dynamic body that can collide with other objects. Only that temporary body is removed after recording. The following example uses the Arland test road. Change the world position for your map.
 
@@ -90,7 +115,7 @@ Import selects samples inclusively using optional `fromMs` and `toMs`, rebases t
 
 ## Driver and passengers
 
-Drive as usual with `@vehicle`. To include passengers from the beginning, have them sit down before the vehicle moves. A named vehicle also records the occupants it can see, including AI. New RST3 takes store the seated character prefab, compartment name and occupied time range. Reforger assigns different runtime IDs to different copies of a car, so the recorder distinguishes identically named seats by their zero-based order. No player names or player IDs are stored.
+Drive as usual with `@vehicle`. To include passengers from the beginning, have them sit down before the vehicle moves. A named vehicle also records the occupants it can see, including AI. RST3 and RST4 takes store the seated character prefab, compartment name and occupied time range. Reforger assigns different runtime IDs to different copies of a car, so the recorder distinguishes identically named seats by their zero-based order. No player names or player IDs are stored.
 
 Import preserves these intervals, even when trimming. Look at `crew` in the import result or edit **Crew** in the vehicle track. For example, the front passenger in the S105 test occupies the seat from 1586 ms until just before 5101 ms.
 
@@ -117,7 +142,7 @@ For a car the native cinematic start skips the ignition delay. Reforger supplies
 
 Install the updated RST_TimelinePlayer.c, RST_TimelineClip.c and RST_MotionRecorderComponent.c together. A vehicle track uses a GUID-qualified .et in **Vehicle**. Leave Mesh empty. Engine has three modes. Auto follows recorded engine state and defaults to running on older clips. Force on and Force off override it during live playback. Pause, silent seek, the waiting pose and completion turn the engine off. The replica is local and seats are disabled. Keep playable vehicles separate.
 
-RST2 and RST3 takes identify the actual prefab, including the authored livery and parts. Car samples include engine state, RPM, throttle, steering, brake, gear, clutch and handbrake. Helicopter samples include engine state and main rotor RPM. The helicopter throttle command follows the engine state because its native simulation has no throttle getter. The game simulates running gear, rotor motion, sound and particle effects. RPM is a recorded reference used during key reduction. A vehicle's native systems determine actual RPM, surface effects and contact sounds. Damage, customizations made after spawning and individually timed audio samples are outside the take.
+RST2, RST3 and RST4 takes identify the actual prefab, including the authored livery and parts. Car samples include engine state, RPM, throttle, steering, brake, gear, clutch and handbrake. Helicopter samples include engine state and main rotor RPM. The helicopter throttle command follows the engine state because its native simulation has no throttle getter. The game simulates running gear, rotor motion, sound and particle effects. RPM is a recorded reference used during key reduction. The vehicle's native systems determine actual RPM and surface effects. The recording stores impact events and uses the vehicle’s own sounds at playback. Vehicle damage and customizations made after spawning are outside the take.
 
 For an RST1 recording whose source prefab is known, provide `vehicle` on import. The player estimates driving inputs from motion. An explicit `mesh` selects the legacy appearance without simulation. Existing mesh-only clips remain unchanged. Example for the beige MotionLab car:
 

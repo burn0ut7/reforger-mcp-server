@@ -14,11 +14,11 @@ public sealed class MotionTools(Configuration configuration, WorkbenchSession wo
     [Description("Record real game root poses for TimelineKit. export saves the recorder plus optional Workbench studio and shared player. takes lists recent local profile recordings. studio controls the in-game take browser and preview. In embedded Play with its named component, start observes a target, drop creates a temporary dynamic mesh that can affect the world, status reads progress, finish writes a profile file, cancel discards unsaved motion. Only the temporary drop is deleted. import offline converts a local take to a reusable workbench_animation clip, editable config and measured reduction errors.")]
     public async Task<object> Record(string action, int? processId = null, string recorder = "MotionRecorder",
         [Description("start: exact world name (including AI-driven objects) or @vehicle for the local occupied vehicle.")] string target = "@vehicle",
-        [Description("studio: status, panel, latest, take (value 0=newest), source (0=occupied, 1=aimed, 2=boulder, 3=crate), record (toggle, drops affect world), play (toggle), replay, pause, stop, seek, in, out, reset or save (new trimmed take). Time values are absolute take ms, snapped to frames.")] string command = "status", int value = 0,
+        [Description("studio: status, panel, latest, take (value 0=newest), sources (list available choices), source (0=occupied, 1=aimed, 2=boulder, 3=crate, 4=copy aimed model on record, 5+=configured props or target), record (toggle, drops affect world), play (toggle), replay, pause, stop, seek, in, out, reset or save (new trimmed take). Time values are absolute take ms, snapped to frames.")] string command = "status", int value = 0,
         int fps = 60,
         [Description("0 waits for finish (default). 100-120000 sets a timed take. The original vehicle stays selected if its driver leaves. Authority protects the driver by default.")] int durationMs = 0,
         bool waitForMotion = true,
-        [Description("GUID-qualified .xob required for drop, optional replacement for import.")] string? mesh = null,
+        [Description("Drop uses a GUID-qualified .xob or the root mesh of a .et prop prefab. Import accepts only a .xob replacement.")] string? mesh = null,
         [Description("drop: world [x,y,z] in metres.")] float[]? position = null,
         float[]? angles = null, float[]? velocity = null, float[]? spin = null, float mass = 100,
         [Description("drop: mesh for dynamic-compatible assets, box or sphere for fitted stone proxies. YPR degrees, m/s, rad/s, kg.")] string shape = "mesh",
@@ -26,7 +26,7 @@ public sealed class MotionTools(Configuration configuration, WorkbenchSession wo
         string? name = null, int fromMs = 0, int? toMs = null,
         [Description("import: max position error in metres and summed Euler error in degrees. Set either to zero to retain all frames.")] float positionTolerance = 0.01f,
         float angleTolerance = 0.5f, string collision = "both",
-        [Description("import: full GUID-qualified vehicle .et for older takes. RST2/3 use the recorded vehicle. RST3 also restores seat occupants. Explicit mesh selects body-only playback.")] string? vehicle = null,
+        [Description("import: full GUID-qualified vehicle .et for older takes. RST2+ use the recorded vehicle. RST3+ restore occupants. RST4 restores impact audio. Explicit mesh selects body-only playback.")] string? vehicle = null,
         [Description("import: vehicle engine auto (recorded, otherwise on), on or off.")] string? engine = null,
         CancellationToken cancellationToken = default)
     {
@@ -54,7 +54,7 @@ public sealed class MotionTools(Configuration configuration, WorkbenchSession wo
             switch (action)
             {
                 case "studio":
-                    if (command is not ("status" or "panel" or "latest" or "take" or "source" or "record" or "play" or "replay" or "pause" or "stop" or "seek" or "in" or "out" or "reset" or "save"))
+                    if (command is not ("status" or "sources" or "panel" or "latest" or "take" or "source" or "record" or "play" or "replay" or "pause" or "stop" or "seek" or "in" or "out" or "reset" or "save"))
                         throw new ArgumentException("Unknown studio command.");
                     method = "Studio";
                     args = [Arg("string", command), Arg("int", value)];
@@ -68,9 +68,9 @@ public sealed class MotionTools(Configuration configuration, WorkbenchSession wo
                     args = [Arg("string", target), Arg("int", fps), Arg("int", durationMs), Arg("bool", waitForMotion)];
                     break;
                 case "drop":
-                    if (mesh == null || !AnimationClip.ResourcePath(mesh, "xob") || shape is not ("mesh" or "sphere" or "box")
+                    if (mesh == null || !ValidDropResource(mesh) || shape is not ("mesh" or "sphere" or "box")
                         || position is not { Length: 3 } || mass is < 0.01f or > 100000)
-                        throw new ArgumentException("Use a GUID-qualified mesh, world position, 0.01-100000 kg and mesh|box|sphere.");
+                        throw new ArgumentException("Use a GUID-qualified .xob or .et prop, world position, 0.01-100000 kg and mesh|box|sphere.");
                     method = "Drop";
                     args = [Arg("string", mesh), Arg("vector", position), Arg("vector", angles ?? [0, 0, 0]),
                         Arg("vector", velocity ?? [0, 0, 0]), Arg("vector", spin ?? [0, 0, 0]), Arg("float", mass),
@@ -83,6 +83,9 @@ public sealed class MotionTools(Configuration configuration, WorkbenchSession wo
         }
         catch (Exception e) when (e is not (OperationCanceledException or McpException)) { throw new McpException(e.Message); }
     }
+
+    internal static bool ValidDropResource(string asset) =>
+        AnimationClip.ResourcePath(asset, "xob") || AnimationClip.ResourcePath(asset, "et");
 
     private string Profile()
     {
@@ -129,6 +132,8 @@ public sealed class MotionTools(Configuration configuration, WorkbenchSession wo
         foreach (var (resource, relative) in new Dictionary<string, string>
         {
             ["MotionRecorder"] = "Scripts/Game/RST_MotionRecorderComponent.c",
+            ["RecorderPrefab"] = "Prefabs/Logic/MotionRecorder.et",
+            ["RecorderPrefabMeta"] = "Prefabs/Logic/MotionRecorder.et.meta",
             ["StudioInput"] = "Configs/System/chimeraInputCommon.conf",
             ["StudioInputMeta"] = "Configs/System/chimeraInputCommon.conf.meta",
             ["StudioDialog"] = "Scripts/Game/RST_StudioDialog.c",
@@ -159,6 +164,6 @@ public sealed class MotionTools(Configuration configuration, WorkbenchSession wo
         }
         var path = Path.Combine(folder, "Scripts", "Game", "RST_MotionRecorderComponent.c");
         return new { path, folder, component = "RST_MotionRecorderComponent", entityName = "MotionRecorder",
-            controls = "F7 toggles the recorder in gameplay or Game Master in Workbench Play. Close it to resume game controls. In chimeraInputCommon.conf merge the action and append its GlobalContext reference using ActionRefs +{ ... }. Remove any old RST_StudioControls block. Restart Workbench after binding changes." };
+            controls = "F7 toggles the recorder in gameplay or Game Master in Workbench Play. Close it to resume game controls. Configure Prop drops on the recorder in Workbench or select Copy prop in Play. In chimeraInputCommon.conf merge the action and append its GlobalContext reference using ActionRefs +{ ... }. Remove any old RST_StudioControls block. Restart Workbench after binding changes." };
     }
 }

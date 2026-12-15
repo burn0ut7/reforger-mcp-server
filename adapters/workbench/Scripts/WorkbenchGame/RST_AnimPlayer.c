@@ -342,12 +342,146 @@ class RST_AnimTrack
 	bool m_bSolidDuring;
 	bool m_bSettled;
 	bool m_bMovingBody;
+	bool m_bImpactAudio = true;
+	float m_fSourceSpeed = 1;
+	int m_iImpactStarts, m_iImpactFailures;
+	AudioHandle m_LastImpactSound = AudioHandle.Invalid;
+	protected int m_iNextImpact, m_iLastImpact = -10000;
+
+	//------------------------------------------------------------------------------------------------
+	static bool ValidChannels(array<int> drive)
+	{
+		int n = drive.Count();
+		if (n == 8)
+			return true;
+		if (n == 9)
+			return drive[8] == 0;
+		return n == 14 && drive[8] >= 1 && drive[8] <= 4 && drive[10] > 0 && drive[10] <= 100000000
+			&& Math.AbsFloat(drive[11]) <= 100000 && Math.AbsFloat(drive[12]) <= 100000 && Math.AbsFloat(drive[13]) <= 100000;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Same signals and local event as SCR_ImpactEffectComponent. No collision, damage or RPC.
+	protected void Impact(int eventIndex, int surface, float momentum, vector offset)
+	{
+		SoundComponent sound = SoundComponent.Cast(m_Entity.FindComponent(SoundComponent));
+		SignalsManagerComponent signals = SignalsManagerComponent.Cast(m_Entity.FindComponent(SignalsManagerComponent));
+		if (!sound || !signals)
+		{
+			m_iImpactFailures++;
+			return;
+		}
+		signals.SetSignalValue(signals.AddOrFindSignal("ImpactSurface"), surface);
+		signals.SetSignalValue(signals.AddOrFindSignal("CollisionDM"), momentum);
+		string eventName = typename.EnumToString(SCR_EImpactSoundEvent, eventIndex);
+		vector transform[4];
+		m_Entity.GetWorldTransform(transform);
+		transform[3] = m_Entity.CoordToParent(offset);
+		AudioHandle handle = sound.SoundEventTransform(eventName, transform);
+		if (handle != AudioHandle.Invalid)
+		{
+			m_LastImpactSound = handle;
+			m_iImpactStarts++;
+		}
+		else
+			m_iImpactFailures++;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Estimate hard stops when telemetry lacks a sound event, including skid landings.
+	protected void EstimateImpact(int index)
+	{
+		RST_AnimKey key = m_aKeys[index];
+		int ms = key.m_iTime;
+		if (m_fSourceSpeed <= 0)
+			return;
+		int window = Math.Max(1, Math.Round(80.0 / m_fSourceSpeed));
+		if (ms < 2 * window || ms + 2 * window > m_aKeys[m_aKeys.Count() - 1].m_iTime || ms - m_iLastImpact < 5 * window)
+			return;
+		int before = index;
+		int after = index;
+		while (before > 0 && ms - m_aKeys[before].m_iTime < window)
+			before--;
+		while (after + 1 < m_aKeys.Count() && m_aKeys[after].m_iTime - ms < window)
+			after++;
+		int dt1 = ms - m_aKeys[before].m_iTime;
+		int dt2 = m_aKeys[after].m_iTime - ms;
+		if (dt1 <= 0 || dt2 <= 0 || dt1 > window * 2 || dt2 > window * 2)
+			return;
+		vector incoming = (key.m_vPosition - m_aKeys[before].m_vPosition) * (1000.0 / (dt1 * m_fSourceSpeed));
+		vector outgoing = (m_aKeys[after].m_vPosition - key.m_vPosition) * (1000.0 / (dt2 * m_fSourceSpeed));
+		if (incoming.Length() > 140 || incoming.Length() - outgoing.Length() < 4.5)
+			return;
+		// A game-reported contact takes precedence even if the impulse spans several keys.
+		for (int ahead = index + 1; ahead < m_aKeys.Count() && m_aKeys[ahead].m_iTime - ms <= window * 3; ahead++)
+		{
+			if (m_aKeys[ahead].m_aDrive && m_aKeys[ahead].m_aDrive.Count() == 14)
+				return;
+		}
+		int left = before;
+		int right = after;
+		RST_AnimKey start = m_aKeys[before];
+		RST_AnimKey end = m_aKeys[after];
+		while (left > 0 && start.m_iTime - m_aKeys[left].m_iTime < window)
+			left--;
+		while (right + 1 < m_aKeys.Count() && m_aKeys[right].m_iTime - end.m_iTime < window)
+			right++;
+		int dtBefore = start.m_iTime - m_aKeys[left].m_iTime;
+		int dtAfter = m_aKeys[right].m_iTime - end.m_iTime;
+		if (dtBefore <= 0 || dtAfter <= 0 || dtBefore > 2 * window || dtAfter > 2 * window)
+			return;
+		vector prior = (start.m_vPosition - m_aKeys[left].m_vPosition) * (1000.0 / (dtBefore * m_fSourceSpeed));
+		vector later = (m_aKeys[right].m_vPosition - end.m_vPosition) * (1000.0 / (dtAfter * m_fSourceSpeed));
+		if (vector.Distance(prior, incoming) > 3 || vector.Distance(later, outgoing) > 3)
+			return;
+		SCR_ImpactEffectComponent effect = SCR_ImpactEffectComponent.Cast(m_Entity.FindComponent(SCR_ImpactEffectComponent));
+		if (!effect || !m_Entity.GetPhysics())
+			return;
+		vector delta = outgoing - incoming;
+		Impact(effect.GetImpactSoundEventIndex(delta.Normalized()), 0, delta.Length() * m_Entity.GetPhysics().GetMass(), vector.Zero);
+		m_iLastImpact = ms;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void AdvanceImpacts(bool live)
+	{
+		if (!m_bImpactAudio || System.IsConsoleApp())
+			return;
+		if (!live)
+		{
+			if (m_LastImpactSound != AudioHandle.Invalid && AudioSystem.IsSoundPlayed(m_LastImpactSound))
+				AudioSystem.TerminateSound(m_LastImpactSound);
+			m_LastImpactSound = AudioHandle.Invalid;
+			m_iNextImpact = m_iSegment + 1;
+			m_iLastImpact = -10000;
+			return;
+		}
+		while (m_iNextImpact <= m_iSegment)
+		{
+			int index = m_iNextImpact++;
+			array<int> channels = m_aKeys[index].m_aDrive;
+			if (!channels)
+				continue;
+			if (channels.Count() == 14)
+			{
+				m_iLastImpact = m_aKeys[index].m_iTime;
+				Impact(channels[8] - 1, channels[9], channels[10], Vector(channels[11], channels[12], channels[13]) * 0.001);
+			}
+			else
+				EstimateImpact(index);
+		}
+	}
 
 	//------------------------------------------------------------------------------------------------
 	bool Bind(BaseWorld world, vector origin = "0 0 0")
 	{
 		if (m_Vehicle)
 		{
+			m_iNextImpact = 0;
+			m_iLastImpact = -10000;
+			m_iImpactStarts = 0;
+			m_iImpactFailures = 0;
+			m_LastImpactSound = AudioHandle.Invalid;
 			vector start[4];
 			Sample(0, origin, start);
 			m_Entity = m_Vehicle.Spawn(world, start);
@@ -459,6 +593,7 @@ class RST_AnimTrack
 
 			vector frame[4];
 			Sample(timeMs, origin, frame);
+			AdvanceImpacts(live);
 			m_bMovingBody = !atEnd && m_bSolidDuring;
 			m_bSettled = atEnd && m_bSolidAtEnd;
 			if (!live || atEnd)
@@ -698,11 +833,13 @@ class RST_AnimPlayer
 			{
 				array<string> controls = {};
 				fields[5].Split(",", controls, false);
-				if (controls.Count() != 8 || !m_aTracks[m_aTracks.Count() - 1].m_Vehicle)
+				if (!m_aTracks[m_aTracks.Count() - 1].m_Vehicle)
 					return false;
 				key.m_aDrive = {};
 				foreach (string value : controls)
 					key.m_aDrive.Insert(value.ToInt());
+				if (!RST_AnimTrack.ValidChannels(key.m_aDrive))
+					return false;
 			}
 			array<ref RST_AnimKey> keys = m_aTracks[m_aTracks.Count() - 1].m_aKeys;
 			if (key.m_iTime < 0 || (!keys.IsEmpty() && keys[keys.Count() - 1].m_iTime >= key.m_iTime))
