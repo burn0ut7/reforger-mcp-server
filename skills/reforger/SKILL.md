@@ -9,6 +9,8 @@ Base implementation decisions on the installed dataset: scripts, API declaration
 
 ## Workflow
 
+Gray authorizes opening, closing and relaunching Workbench as needed for the task without asking again. Identify all required mods before launch and verify they are loaded before testing. Reuse a compatible session and prefer in-place Reload. Relaunch only when necessary, such as when switching mods that cannot be loaded in place or recovering a broken session. Preserve unsaved work, settings and the active world.
+
 For visual questions about the open world, prefer [edit-mode camera inspection](references/workbench-workflow.md#inspect-the-open-world-visually). Use `workbench_camera` with `capture_screenshot` for an overview, closer views and alternate angles as needed. Inspect each image and refine the view. Skip Play and recompilation for existing scene content. Prefer screenshots. Use [video](references/workbench-workflow.md#scripted-motion-and-video) only for motion or timing. For particles and spatial sound use [timeline cues](references/workbench-workflow.md#particle-and-sound-cues) and prefer base-game sounds.
 
 Prefer direct edits or patches for small changes, including UI layouts; avoid unnecessarily complicated editing scripts.

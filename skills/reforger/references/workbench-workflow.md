@@ -4,6 +4,8 @@ Use the connected Reforger MCP contracts for current inputs and supported states
 
 ## Session and authoring
 
+Before opening Workbench, identify the required project, mods and dependencies. Compare them with the active session. Load the required set together and verify the mounted content before testing. Gray authorizes opening, closing and relaunching Workbench as needed without another permission request. Prefer in-place Reload. When changing mods requires a relaunch or recovery cannot succeed in place, preserve authored work and settings, close normally, reopen the intended world and verify MCP readiness.
+
 Keep the current Workbench project, World Editor and test addons open. Preserve settings and unrelated unsaved work. When opening an existing `.gproj`, inspect `workbench_status` first; opening is not project creation. Obtain process identity through `workbench_script_status` when unknown. Process existence or a title alone does not establish readiness.
 
 Inspect entities/components and supplying ancestors before editing. Inspection tokens define world-instance versus prefab-definition scope; refresh after edits. Save with the operation matching that scope, then verify readback/persistence. A child prefab is a detached inherited resource; exporting an entity, saving an opened prefab definition and saving the world are distinct operations. Verify variants leave their base and unrelated instances intact. An unsupported local edit is not permission to change its ancestor.
