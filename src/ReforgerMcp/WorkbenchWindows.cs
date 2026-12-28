@@ -79,6 +79,9 @@ public sealed class WorkbenchWindows(Configuration configuration)
 
     // Waits here instead of making the caller poll. Returns when the operation completes, when windows
     // that the caller has not seen are open, or when the wait ends.
+    // Titles of dialogs that the running operation answers.
+    internal string[] Answered { get; set; } = [];
+
     internal async Task<object> Follow(Task<object> work, string id, int pid, long started, string pollTool, TimeSpan wait,
         CancellationToken ct, string? knownRevision = null, bool details = false, Func<object, object>? present = null)
     {
@@ -93,7 +96,9 @@ public sealed class WorkbenchWindows(Configuration configuration)
             var shown = (System.Text.Json.Nodes.JsonObject)OperationPresentation.Present(present?.Invoke(result) ?? result,
                 id, completed, pollTool, knownRevision, details);
             if (completed || timer.Elapsed >= wait) return shown;
-            if (shown["dialogInspection"]?["windows"] is not System.Text.Json.Nodes.JsonArray { Count: > 0 }) { seen = null; continue; }
+            // Progress windows have no buttons and a dialog that the operation answers itself needs nobody: neither ends the wait.
+            if (shown["dialogInspection"]?["windows"] is not System.Text.Json.Nodes.JsonArray open ||
+                !open.Any(w => w?["buttons"] is System.Text.Json.Nodes.JsonArray { Count: > 0 } && !Answered.Contains(w["title"]?.GetValue<string>()))) { seen = null; continue; }
             // A dialog appears before its text and buttons do, so it is reported once two looks agree.
             var revision = shown["revision"]!.GetValue<string>();
             if (revision == seen) return shown;

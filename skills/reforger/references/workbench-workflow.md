@@ -83,16 +83,20 @@ Use `workbench_camera` and `capture_screenshot` early and often for placement, c
 1. Read `workbench_camera(processId)` once. Keep the returned world, position and direction. Use an observed entity position or known world point as the target. Coordinates are [X,Y,Z] in metres, with Y up.
 2. Supply `position` to move, `lookAt` to aim from the current eye, or both to frame a target. For a target [x,y,z], start at [x+12,y+6,z-12] looking at the target. Scale offsets to the subject. Move closer for detail, around to the other side for occlusion or down near ground level for contact. Keep a consistent aim point across views.
 3. Check for `verified` and the expected world. If `view_mismatch`, inspect the returned pose and screenshot before adjusting. After uncertain dispatch, read the pose before deciding on another move. Pose confirmation alone cannot prove what rendered.
-4. Select the matching visible World Editor window via `capture_windows` and reuse its windowId while valid. Take and inspect a `capture_screenshot` after each meaningful move. If the frame is black, stale or still streaming, allow rendering time and capture again without moving. Use `capture_sequence` for short frame comparisons. Change angle or distance to answer the actual visual question. Keep useful views as evidence.
+4. Take and inspect a `capture_screenshot(processId)` after each meaningful move. It shows only the game picture. If the tool has no `processId` input yet, select the World Editor window via `capture_windows` and pass its windowId. If the frame is black, stale or still streaming, allow rendering time and capture again without moving. Use `capture_sequence` for short frame comparisons. Change angle or distance to answer the actual visual question. Keep useful views as evidence.
 5. For temporary inspection, restore the original `position` and `direction` together and verify readback in the same world. Leave the view in place when the user wants to see it there. Avoid overriding intervening user navigation.
 
 For a straight-down shot, use the same X and Z for the eye and target. Very small horizontal offsets near vertical can retain the previous yaw and return `view_mismatch`. Use an exact overhead view or a clearly oblique angle.
 
 The camera uses the managed profile adapter. For a missing or mismatched handler, check `workbench_runtime_setup(action="status")` and follow the installation workflow once if needed. Do not reinstall between shots.
 
+## Import models, textures and sounds
+
+`workbench_import(processId, files)` registers new source files and imports changed ones again, without Play and without a script in the addon. Pass up to 32 files, textures before the materials and models that use them. Take the `resource` names it returns for prefabs, materials and sound configs; never invent a GUID. Commit the `.meta` files. To change import settings, edit the `.meta` of the result (`Phone.xob.meta`, `Phone_BCR.edds.meta`) and import the source again. After a failure read `log`, fix the source file and import again. An old server without this tool needs the update described in [MCP recovery](mcp-recovery.md).
+
 ## Compile and test
 
-Build C#/Java tooling with its owning build system. For saved Enforce scripts, use one MCP Reload and read the compile errors it returns in `diagnostics`; a separate log call is only needed when they are unavailable or need context. Reload stops embedded Play when necessary. Resolve unsaved tabs/dialogs without discarding authored work.
+Build C#/Java tooling with its owning build system. For saved Enforce scripts, use one MCP Reload and read the compile errors it returns in `diagnostics`; a separate log call is only needed when they are unavailable or need context. Reload stops embedded Play when necessary; `play=true` starts it again after a successful compile, so do not write a reload-and-play helper. Resolve unsaved tabs/dialogs without discarding authored work.
 
 Play uses a saved, clean world and existing settings. After compilation passes, choose the tests the change needs; simple changes may need no live test. Batch related checks and note deferred coverage. Use live Play for runtime behavior/data and in-game UI, with the relevant authority and peers. A successful dispatch or running process is not a passing test. UI verification follows the [UI workflow](ui-workflow.md). Report blocked verification explicitly.
 
@@ -171,7 +175,7 @@ Read a log with `log_read(processId)`. Use `log_sessions(source)` only for older
 
 ## Runtime calls
 
-Prefer `workbench_runtime_call`; it resolves, compile-checks and invokes once. Put a sequence, such as set up, act and read back, in one request with `calls` (up to 16). It stops at the first call that fails and says which one. Verify relevant state/logs, including delayed effects.
+Prefer `workbench_runtime_call`; it resolves, compile-checks and invokes once. Put a sequence, such as set up, act and read back, in one request with `calls` (up to 16). `waitMs` pauses after a step, and `until` repeats a getter until its result matches, so a test with delays needs no script of your own. It stops at the first call that fails and says which one. Verify relevant state/logs, including delayed effects.
 
 Runtime calls support embedded Play through the profile-installed development adapter and local NET API. They do not emulate player input or control standalone servers and clients. Use `workbench_runtime_setup` when setup needs inspection or repair. Installation requires stopped Play and saved script tabs. Keep the adapter outside gameplay addons.
 

@@ -167,14 +167,7 @@ public sealed class WorkbenchClosing(Configuration configuration, WorkbenchInsta
         {
             var dialog = WorkbenchSession.Windows(processId).FirstOrDefault(w => w.Current.AutomationId.EndsWith("SaveChangesDialog", StringComparison.Ordinal));
             if (dialog is null) return false;
-            bool Press(string name)
-            {
-                var button = dialog.FindFirst(TreeScope.Descendants, new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button), new PropertyCondition(AutomationElement.NameProperty, name)));
-                if (button is null || !button.TryGetCurrentPattern(InvokePattern.Pattern, out var pattern)) return false;
-                ((InvokePattern)pattern).Invoke();
-                return true;
-            }
-            return (first is null || Press(first)) && Press(answer);
+            return (first is null || WorkbenchSession.Press(dialog, first)) && WorkbenchSession.Press(dialog, answer);
         }
         catch (Exception ex) when (ex is ElementNotAvailableException or COMException or InvalidOperationException) { return false; } // Closed or still opening.
     }

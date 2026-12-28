@@ -31,22 +31,21 @@ public sealed class PakTools(PakStore store)
         PakReadRequest[]? reads = null, CancellationToken cancellationToken = default) => Report(async () =>
         {
             if ((entryId is null) == (reads is null)) throw new ArgumentException("Supply either entryId or reads.");
-            if (reads is null) return ToolOutput.PakRead(await store.ReadText(entryId!, offset, limit, revision, cancellationToken));
+            if (reads is null) return ToolOutput.PakRead(await store.ReadText(entryId!, offset, Math.Min(limit, 100), revision, cancellationToken));
             if (offset != 0 || limit != 20) throw new ArgumentException("Batch offsets/limits belong inside reads.");
             return ToolOutput.PakRead(await store.ReadBatch(reads, revision, cancellationToken));
         });
 
     [McpServerTool(Name = "pak_search_text", ReadOnly = true, OpenWorld = false)]
-    [Description("Search readable scripts, prefabs, layouts and resource text; case-insensitive all-term line match. pathQuery filters entry paths; no inherited-value resolution. query OR queries (1-8); batches return 3 matches/query: omit offset and limit with queries. files groups \"number: text\" matches by entryId; total, offset, limit and nextOffset count matching lines. nextOffset continues a single query with the same revision/filters.")]
-    public Task<object> SearchText(string? query = null, string pathQuery = "", int offset = 0, int limit = 20,
+    [Description("Search readable scripts, prefabs, layouts and resource text; case-insensitive all-term line match. pathQuery filters entry paths; no inherited-value resolution. query OR queries (1-8); limit is per query: default 20, or 3 (at most 20) with queries. files groups \"number: text\" matches by entryId; total, offset, limit and nextOffset count matching lines. nextOffset continues a single query with the same filters.")]
+    public Task<object> SearchText(string? query = null, string pathQuery = "", int offset = 0, int? limit = null,
         string? revision = null, string? source = null, string[]? queries = null, CancellationToken cancellationToken = default)
         => Report(async () =>
         {
             if ((query is null) == (queries is null)) throw new ArgumentException("Supply either query or queries.");
-            if (queries is null) return ToolOutput.PakText(await store.SearchText(query!, pathQuery, offset, limit, revision, cancellationToken, source));
-            if (offset != 0 || limit != 20)
-                throw new ArgumentException("For queries, omit limit and offset (batch returns up to 3 matches per query). Use query for custom limits or paging.");
-            return ToolOutput.PakText(await store.SearchBatch(queries, pathQuery, source, revision, cancellationToken));
+            if (queries is null) return ToolOutput.PakText(await store.SearchText(query!, pathQuery, offset, limit ?? 20, revision, cancellationToken, source));
+            if (offset != 0) throw new ArgumentException("offset pages a single query; use query.");
+            return ToolOutput.PakText(await store.SearchBatch(queries, pathQuery, source, revision, cancellationToken, limit ?? 3));
         });
 
     [McpServerTool(Name = "script_api", ReadOnly = true, OpenWorld = false)]

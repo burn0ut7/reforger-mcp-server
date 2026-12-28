@@ -68,7 +68,7 @@ Each server keeps the scripts it started with, so a test per change can overlap 
 
 ## Settings
 
-`workbench_multiplayer_setting(tool, processId, field)` reads one live field. Add `value` and a meaningful `reason` to change it while the group is stopped. Values are strings, decimal integers, or `true`/`false`. These updates affect the loaded instance; the adapter does not write registry settings. Workbench's own dialogs may later persist the instance normally.
+`workbench_multiplayer_setting(tool, processId, field)` reads one live field. Add `value` and a meaningful `reason` to change it while the group is stopped, or pass `values` with up to 32 settings and one `reason`. All values are checked before the first change; if one fails, `changes` and `notChanged` say where it stopped. Values are strings, decimal integers, or `true`/`false`. These updates affect the loaded instance; the adapter does not write registry settings. Workbench's own dialogs may later persist the instance normally.
 
 | Scope | Fields |
 |---|---|

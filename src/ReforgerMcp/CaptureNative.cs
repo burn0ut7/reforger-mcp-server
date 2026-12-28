@@ -8,6 +8,45 @@ namespace ReforgerMcp;
 // Small Windows ABI boundary; the only capture backend is Windows Graphics Capture.
 internal static class CaptureNative
 {
+    [StructLayout(LayoutKind.Sequential)] private struct Area { public int Left, Top, Right, Bottom; public readonly long Size => (long)(Right - Left) * (Bottom - Top); }
+    [DllImport("user32.dll")] private static extern nint SetThreadDpiAwarenessContext(nint context);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out Area area);
+    [DllImport("user32.dll")] private static extern bool GetClientRect(nint window, out Area area);
+    [DllImport("user32.dll")] private static extern bool ClientToScreen(nint window, ref long point);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(nint window, EnumWindowsCallback callback, nint parameter);
+    [DllImport("user32.dll")] private static extern nint GetParent(nint window);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint window, int attribute, out Area value, int size);
+
+    // Where the game picture is in a captured window, as [left,top,width,height]. In World Editor the viewport is the
+    // largest window without visible windows inside it; a game fills its window below the title bar.
+    internal static int[]? GameArea(nint window, bool editor)
+    {
+        var previous = SetThreadDpiAwarenessContext(-4); // Per monitor: real pixels, as in the capture.
+        try
+        {
+            Marshal.ThrowExceptionForHR(DwmGetWindowAttribute(window, 9, out Area frame, Marshal.SizeOf<Area>()));
+            var picture = default(Area);
+            if (editor)
+            {
+                var children = new List<nint>();
+                EnumWindowsCallback callback = (child, _) => { if (IsWindowVisible(child)) children.Add(child); return true; };
+                EnumChildWindows(window, callback, 0);
+                var parents = children.Select(GetParent).ToHashSet();
+                foreach (var child in children.Where(c => !parents.Contains(c)))
+                    if (GetWindowRect(child, out var area) && area.Left >= frame.Left && area.Top >= frame.Top && area.Right <= frame.Right && area.Bottom <= frame.Bottom && area.Size > picture.Size) picture = area;
+            }
+            else if (GetClientRect(window, out picture))
+            {
+                long corner = 0;
+                ClientToScreen(window, ref corner);
+                var (x, y) = ((int)corner, (int)(corner >> 32));
+                picture = new() { Left = x, Top = y, Right = x + picture.Right, Bottom = y + picture.Bottom };
+            }
+            return picture.Size < 64 * 64 ? null : [picture.Left - frame.Left, picture.Top - frame.Top, picture.Right - picture.Left, picture.Bottom - picture.Top];
+        }
+        finally { SetThreadDpiAwarenessContext(previous); }
+    }
+
     internal delegate bool EnumWindowsCallback(nint hwnd, nint parameter);
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

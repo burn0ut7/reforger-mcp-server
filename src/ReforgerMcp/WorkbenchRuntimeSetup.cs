@@ -16,7 +16,7 @@ internal static class RuntimeAdapter
     private static byte[] ReadSource()
     {
         using var output = new MemoryStream();
-        foreach (var resource in new[] { "ReforgerMcp.RuntimeAdapter", "ReforgerMcp.EditorChoicesAdapter", "ReforgerMcp.EntityReferenceEditAdapter", "ReforgerMcp.EditorCameraAdapter",
+        foreach (var resource in new[] { "ReforgerMcp.RuntimeAdapter", "ReforgerMcp.EditorChoicesAdapter", "ReforgerMcp.EntityReferenceEditAdapter", "ReforgerMcp.EditorCameraAdapter", "ReforgerMcp.ImportAdapter",
                      "ReforgerMcp.AnimationPlayer", "ReforgerMcp.AnimationAdapter" })
         {
             using var input = typeof(RuntimeAdapter).Assembly.GetManifestResourceStream(resource)

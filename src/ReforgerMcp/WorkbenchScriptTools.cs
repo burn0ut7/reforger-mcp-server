@@ -24,9 +24,9 @@ public sealed class WorkbenchScriptTools(WorkbenchInstances instances)
         })));
 
     [McpServerTool(Name = "workbench_reload_scripts", ReadOnly = false, Destructive = true, OpenWorld = false)]
-    [Description("Reload scripts after automatically stopping embedded Play, with World Editor open. Saved tabs only; no automatic save. Returns fresh compile diagnostics or explicit unavailability.")]
-    public Task<object> Reload(int processId, CancellationToken cancellationToken = default)
-        => Report(() => instances.Session(processId).Reload(processId, cancellationToken));
+    [Description("Reload scripts after automatically stopping embedded Play, with World Editor open. Saved tabs only; no automatic save. Returns fresh compile diagnostics or explicit unavailability. play=true starts Play right after a successful compile; playState says whether it runs, and log.nextLine is the startLine for log_wait.")]
+    public Task<object> Reload(int processId, bool play = false, CancellationToken cancellationToken = default)
+        => Report(() => instances.Session(processId).Reload(processId, cancellationToken, play));
 
     [McpServerTool(Name = "workbench_camera", ReadOnly = false, Destructive = false, OpenWorld = false)]
     [Description("Read or move the World Editor perspective camera in edit mode. processId alone reads. Optional [x,y,z] vectors, Y up: position moves, lookAt aims at a world point, direction restores a heading instead of lookAt; omitted parts stay fixed. verified confirms the pose, not rendered pixels; view_mismatch reports the actual pose.")]

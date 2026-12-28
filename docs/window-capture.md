@@ -24,9 +24,11 @@ Paths resolve relative to the configuration file and support the existing enviro
 
 1. Call `capture_windows` with no arguments.
 2. Select the entry by target, process ID and title. Multiple clients with identical titles have separate process IDs and window IDs; multiple windows within one process are also distinct.
+For the picture of the game, skip these steps: `capture_screenshot(processId)` takes the viewport of World Editor or the client's window without its frame. `view="window"` takes the whole window, and `crop=[left,top,width,height]` in window pixels shows a detail at full resolution. The steps are for any other window.
+
 3. Call `capture_screenshot` with `{"windowId":"<returned ID>"}`. Optionally set `maxDimension` to 320–3840; the default is 1600.
 
-The response contains an `image/png` image block and metadata: target, PID, executable, current title, completion timestamp, frame system-relative ticks, source/output dimensions and backend. Images preserve aspect ratio and are never enlarged. The server does not interpret the pixels or infer editor/game readiness. Clients must support MCP image blocks to display them.
+The response contains an `image/png` image block and metadata: target, PID, current title, completion timestamp, frame system-relative ticks, source/output dimensions and the crop, if any. Images preserve aspect ratio and are never enlarged. The server does not interpret the pixels or infer editor/game readiness. Clients must support MCP image blocks to display them.
 
 Only visible top-level windows belonging to configured executable paths are listed, including separate editor/dialog windows. A screenshot covers **one** window; separately owned dialogs are not composited over it. Select a dialog's own entry when needed. Native title-bar appearance and sizing can differ between windows due to DPI and application rendering.
 

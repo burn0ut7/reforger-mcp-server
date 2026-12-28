@@ -164,6 +164,8 @@ public sealed partial class ConsoleLogs(Configuration config, WorkbenchInstances
             counts[currentSeverity]++;
             var key = categories.ContainsKey(currentCategory) || categories.Count < 64 ? currentCategory : "OTHER";
             categories[key] = categories.GetValueOrDefault(key) + 1;
+            // Receipts of this server's own runtime calls; only a query for them shows them.
+            if (line.Contains(": RST_MCP_", StringComparison.Ordinal) && query?.Contains("RST_MCP", StringComparison.OrdinalIgnoreCase) != true) continue;
             if (severity is not null && currentSeverity != severity || category is not null && !category.Equals(currentCategory, StringComparison.OrdinalIgnoreCase)) continue;
             if (query is not null && !(pattern?.IsMatch(line) ?? line.Contains(query, StringComparison.OrdinalIgnoreCase))) continue;
             matched++;

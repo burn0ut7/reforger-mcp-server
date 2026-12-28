@@ -8,7 +8,7 @@ Use the existing `workbench.executable` configuration. No scripted bridge, commu
 2. Save source files and resolve dirty editor tabs/dialogs. Leave Workbench idle.
 3. Pass the returned `processId` to `workbench_reload_scripts`.
 
-`workbench_reload_scripts(processId)` performs one full validation/reload on Workbench's main thread. There is no action selector: Game and Workbench modules use the same routine.
+`workbench_reload_scripts(processId)` performs one full validation/reload on Workbench's main thread. `play=true` starts Play in the same call if the scripts compiled; `playState` reports it and `log` holds script errors from startup. There is no action selector: Game and Workbench modules use the same routine.
 
 The former `workbench_scripts` endpoint (including its `reload_game`, `reload_workbench`, `validate` and `open_script_editor` actions) is removed. Refresh the MCP tool list and use the new tool with `processId` only. Old tool calls fail instead of being silently converted into a reload. Standalone validation remains unsupported. Read-only accessibility remains for status, diagnostics and readiness checks.
 

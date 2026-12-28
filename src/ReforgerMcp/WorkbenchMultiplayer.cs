@@ -9,7 +9,7 @@ public sealed partial class WorkbenchSession
     private sealed record TrackedProcess(int ProcessId, DateTime StartedUtc);
     private static readonly string[] PeerSettings = ["title", "enabled", "profile", "parameters", "autoJoin", "autoReconnect", "disableTimeout", "windowed", "forceUpdate", "noFocus", "maxFPS", "width", "height", "x", "y"];
 
-    public Task<object> Multiplayer(string tool, string action, int processId, string? field, string? value, string? reason, CancellationToken ct)
+    public Task<object> Multiplayer(string tool, string action, int processId, string? field, string? value, string? reason, CancellationToken ct, IReadOnlyDictionary<string, string>? values = null)
     {
         if (tool is not ("dedicated" or "peers")) throw new ArgumentException("tool must be dedicated or peers.");
         if (action is not ("status" or "start" or "stop" or "configure" or "get" or "set")) throw new ArgumentException("Unsupported multiplayer action.");
@@ -78,6 +78,27 @@ public sealed partial class WorkbenchSession
                 if (running || Unsettled()) throw new InvalidOperationException("Stop this plugin's session before changing its configuration.");
                 if (action == "set")
                 {
+                    if (values is not null)
+                    {
+                        if (values.Count is < 1 or > 32) throw new ArgumentException("values must contain 1-32 settings.");
+                        foreach (var pair in values) ValidateSetting(pair.Key, pair.Value); // All, before the first change.
+                        var changes = new Dictionary<string, object?>();
+                        foreach (var pair in values)
+                        {
+                            string? problem = null;
+                            try
+                            {
+                                var from = Read(pair.Key);
+                                var written = JsonSerializer.SerializeToElement(NativeWorkbench.Execute(process, token, verification: verification, plugin: new(tool, "set", pair.Key, pair.Value)), Configuration.Json);
+                                var state = written.GetProperty("state").GetString();
+                                changes[pair.Key] = new { state, from, to = pair.Value };
+                                if (state != "updated") problem = "Not confirmed: " + state;
+                            }
+                            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { problem = ex.Message; }
+                            if (problem is not null) return new { state = "stopped", failed = pair.Key, error = problem, changes, notChanged = values.Keys.Where(k => k != pair.Key && !changes.ContainsKey(k)) };
+                        }
+                        return new { state = "updated", changes };
+                    }
                     ValidateSetting(field, value);
                     var before = Read(field!);
                     var result = NativeWorkbench.Execute(process, token, verification: verification, plugin: new(tool, "set", field, value));

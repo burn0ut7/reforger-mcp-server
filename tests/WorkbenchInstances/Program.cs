@@ -260,6 +260,22 @@ try
     Directory.CreateDirectory(Path.Combine(a.Directory, "client1", "logs"));
     Check(instances.LogSources().ContainsKey("instance-a/client1") && !instances.LogSources().ContainsKey("instance-a/profile"), "client logs listed with their instance");
 
+    // Import sources.
+    var addon = Directory.CreateDirectory(Path.Combine(root, "addon", "Assets")).FullName;
+    var gproj = Path.Combine(root, "addon", "addon.gproj");
+    File.WriteAllText(gproj, ""); File.WriteAllText(Path.Combine(addon, "a.fbx"), ""); File.WriteAllText(Path.Combine(addon, "a.wav"), ""); File.WriteAllText(Path.Combine(addon, "a.xob"), ""); File.WriteAllText(Path.Combine(root, "x.wav"), "");
+    var model = ImportFiles.Resolve("Assets/a.fbx", gproj);
+    Check(model.File == "Assets/a.fbx" && model.Root.EndsWith("/addon/") && model.Output!.EndsWith("a.xob") && !model.Registered, "import source resolved to its addon and output");
+    File.WriteAllText(Path.Combine(addon, "a.xob.meta"), "");
+    Check(ImportFiles.Resolve(Path.Combine(addon, "a.fbx"), null).Registered && ImportFiles.Resolve(Path.Combine(addon, "a.wav"), null) is { Output: null, Registered: false }, "registration found beside the output");
+    Reject<ArgumentException>(() => ImportFiles.Resolve("Assets/a.xob", gproj), "source file", "import result is not a source");
+    Reject<ArgumentException>(() => ImportFiles.Resolve("Assets/none.fbx", gproj), "not found", "missing source named");
+    Reject<ArgumentException>(() => ImportFiles.Resolve(Path.Combine(root, "x.wav"), null), ".gproj", "source outside an addon refused");
+
+    // Plain runtime arguments.
+    static string Type(object value) => RuntimeCall.Typed(System.Text.Json.JsonSerializer.SerializeToElement(value)).GetProperty("type").GetString()!;
+    Check(Type(5) == "int" && Type(1.5) == "float" && Type(true) == "bool" && Type("a") == "string" && Type(new[] { 1, 2, 3 }) == "vector" && Type(new { type = "float", value = 2 }) == "float", "plain argument types");
+
     // Recovery.
     var restarted = new WorkbenchInstances(configuration);
     Check(restarted.Resolve(b.ProcessId) is { Managed.Name: "b" } recovered && recovered.Configuration.Workbench!.RuntimePort == b.Port, "server restart keeps instance identity and port");

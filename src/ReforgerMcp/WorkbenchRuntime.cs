@@ -23,12 +23,19 @@ public sealed partial class WorkbenchSession
         return Start(action is "call" ? token => Logged(false, () => Execute(token)) : Execute, ct);
     }
 
+    private const int DefaultUntilMs = 10_000;
+
     // Runs in order within one operation and stops at the first call that did not complete, so a later
     // call never acts on an unknown state. Every completed result is returned either way.
     internal Task<object> RuntimeBatch(int processId, RuntimeBatchCall[] calls, CancellationToken ct)
     {
         if (calls.Length is < 1 or > 16) throw new ArgumentException("calls must contain 1-16 items.");
         var code = calls.Select(c => ValidateRuntime("call", processId, c.EntityName, c.ComponentType, c.Method, 0, 32, c.Arguments, c.ReturnType)).ToArray();
+        if (calls.Any(c => c.WaitMs is < 0 or > 30_000)) throw new ArgumentException("waitMs must be 0-30000.");
+        if (calls.Any(c => c.Until is not null && c.ReturnType == "void")) throw new ArgumentException("until compares the returned value, so it needs a returnType.");
+        // Each step waits at most as long as it says; the sum must leave time for the calls themselves.
+        if (calls.Sum(c => c.WaitMs ?? (c.Until is null ? 0 : DefaultUntilMs)) > 150_000) throw new ArgumentException("The waits of one batch may add up to 150 seconds.");
+        var until = calls.Select(c => c.Until is null ? null : new Regex(c.Until, RegexOptions.IgnoreCase | RegexOptions.NonBacktracking)).ToArray();
         return Start(token => Logged(false, () =>
         {
             var results = new List<object?>();
@@ -39,8 +46,25 @@ public sealed partial class WorkbenchSession
                 try
                 {
                     token.ThrowIfCancellationRequested();
-                    var result = ExecuteRuntime("call", processId, call.EntityName, call.ComponentType, call.Method, token, 0, 32, call.Arguments, call.ReturnType, false, code[i]);
-                    if (result.State == "invoked") { results.Add(call.ReturnType == "void" ? "done" : result.Returned); continue; }
+                    var watch = Stopwatch.StartNew();
+                    var limit = call.WaitMs ?? DefaultUntilMs;
+                    RuntimeResult result;
+                    bool matched;
+                    while (true)
+                    {
+                        result = ExecuteRuntime("call", processId, call.EntityName, call.ComponentType, call.Method, token, 0, 32, call.Arguments, call.ReturnType, false, code[i]);
+                        matched = until[i] is null || result.Returned is { } value && until[i]!.IsMatch(value.ToString());
+                        if (matched || result.State != "invoked" || watch.ElapsedMilliseconds >= limit) break;
+                        Thread.Sleep(Math.Min(250, Math.Max(1, limit - (int)watch.ElapsedMilliseconds)));
+                    }
+                    if (result.State == "invoked" && matched)
+                    {
+                        results.Add(call.ReturnType == "void" ? "done" : result.Returned);
+                        if (until[i] is null && call.WaitMs is { } pause) Thread.Sleep(pause);
+                        continue;
+                    }
+                    if (!matched && result.State == "invoked")
+                        return new { state = "timed_out", processId, results, failedCall = i, method = call.Method, error = $"The result did not match until within {limit} ms.", lastResult = result.Returned, notRun = calls.Length - i - 1 };
                     failure = result.State;
                     if (result.Adapter.TryGetProperty("error", out var message) && message.ValueKind == JsonValueKind.String && message.GetString() is { Length: > 0 } text) failure += ": " + text;
                 }
@@ -80,7 +104,7 @@ public sealed partial class WorkbenchSession
         if (process.Id != processId) throw new InvalidOperationException("Workbench process changed.");
         var receipt = "r" + Guid.NewGuid().ToString("N");
         var activity = new RuntimeActivity(action, receipt, entityName ?? "", componentType ?? "", method ?? "", returnType,
-            arguments?.Select(a => a.GetProperty("type").GetString()!).ToArray() ?? []);
+            arguments?.Select(a => RuntimeCall.Typed(a).GetProperty("type").GetString()!).ToArray() ?? []);
         var watch = Stopwatch.StartNew();
         var trace = action is "prepare" or "call";
         if (trace) ToolActivityLog.RecordRuntime(activity);
@@ -157,7 +181,9 @@ public sealed partial class WorkbenchSession
     }
 }
 
-public sealed record RuntimeBatchCall(string Method, string? EntityName = null, string? ComponentType = null, JsonElement[]? Arguments = null, string ReturnType = "void");
+public sealed record RuntimeBatchCall(string Method, string? EntityName = null, string? ComponentType = null, JsonElement[]? Arguments = null, string ReturnType = "void",
+    [property: Description("Pause after this call, or with until the longest wait for a match (default 10000); 0-30000.")] int? WaitMs = null,
+    [property: Description("Regex. Repeats the call until its returned value matches. Only for methods that are safe to repeat.")] string? Until = null);
 
 // Kept in the existing bounded operation history. Presentation never calls the engine.
 internal sealed record RuntimeResult(string State, int ProcessId, string Receipt,
@@ -199,8 +225,8 @@ public sealed class WorkbenchRuntimeTools(WorkbenchInstances instances)
             : instances.Session(processId).Runtime(entityName is null ? "status" : "inspect", processId, entityName, componentType, null, cancellationToken, offset, limit));
 
     [McpServerTool(Name = "workbench_runtime_call", ReadOnly = false, Destructive = true, OpenWorld = true)]
-    [Description("Validate and run public component methods in embedded Play: one method, or calls (1-16) in order until one fails. Items omit entityName/componentType to use the outer ones; results lists return values. log holds script output and errors written during the call, and nextLine for log_wait. Delayed effects and out/inout values are not returned. validateOnly checks one method without running it. Running code cannot be cancelled.")]
-    public Task<object> Call(int processId, string? entityName = null, string? componentType = null, string? method = null, [Description("All declared arguments, including optional ones; max 9 {type,value} items. type=int|float|bool|string|vector; vector=[x,y,z]. Inputs only.")] JsonElement[]? arguments = null,
+    [Description("Validate and run public component methods in embedded Play: one method, or calls (1-16) in order until one fails. Items omit entityName/componentType to use the outer ones; waitMs pauses between steps and until repeats a call until its result matches, so a whole test sequence is one call. results lists return values. log holds script output and errors written during the call, and nextLine for log_wait. out/inout values are not returned. validateOnly checks one method without running it. Running code cannot be cancelled.")]
+    public Task<object> Call(int processId, string? entityName = null, string? componentType = null, string? method = null, [Description("All declared arguments, including optional ones; max 9. Plain values (5, 1.5, true, \"text\", [x,y,z]), or {type,value} with type=int|float|bool|string|vector, needed for a whole-number float. Inputs only.")] JsonElement[]? arguments = null,
         [Description("int|float|bool|string|vector|void; void discards result. Objects/arrays unsupported.")] string returnType = "void", RuntimeBatchCall[]? calls = null, bool details = false, bool validateOnly = false, CancellationToken cancellationToken = default)
         => Report(() =>
         {

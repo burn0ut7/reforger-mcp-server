@@ -119,10 +119,35 @@ public sealed partial class WindowCapture(Configuration configuration, Workbench
         };
     }
 
-    public async Task<CapturedWindow> Screenshot(string windowId, int maxDimension, CancellationToken cancellationToken)
-        => (await Sequence(windowId, maxDimension, 1, cancellationToken))[0];
+    public async Task<CapturedWindow> Screenshot(string? windowId, int maxDimension, CancellationToken cancellationToken, int? processId = null, string? view = null, int[]? crop = null)
+    {
+        if ((windowId is null) == (processId is null)) throw new ArgumentException("Supply either processId or windowId.");
+        view ??= processId is null || crop is not null ? "window" : "game";
+        if (view is not ("window" or "game")) throw new ArgumentException("view must be game or window.");
+        if (view == "game" && crop is not null) throw new ArgumentException("crop is measured in the whole window; omit view.");
+        windowId ??= MainWindow(processId!.Value);
+        if (view == "game")
+        {
+            Selection selected;
+            lock (gate) selected = selections.GetValueOrDefault(windowId) ?? throw new ArgumentException("Unknown windowId. Call capture_windows and select one of its windows.");
+            crop = CaptureNative.GameArea(selected.Handle, selected.Window.Target == "workbench");
+        }
+        return (await Sequence(windowId, maxDimension, 1, cancellationToken, crop))[0];
+    }
 
-    public async Task<IReadOnlyList<CapturedWindow>> Sequence(string windowId, int maxDimension, int frameCount, CancellationToken cancellationToken)
+    // World Editor of a Workbench, or the window of a game.
+    private string MainWindow(int processId)
+    {
+        List();
+        lock (gate)
+        {
+            var windows = selections.Values.Where(s => s.ProcessId == processId && !s.Closed).OrderByDescending(s => s.Window.ExpiresAt).ToArray();
+            return (windows.FirstOrDefault(s => s.Window.Title.StartsWith("World Editor", StringComparison.Ordinal)) ?? windows.FirstOrDefault(s => s.Window.Title == "Arma Reforger"))?.Window.WindowId
+                ?? throw new ArgumentException(windows.Length == 0 ? $"No window of processId {processId}. See capture_windows." : "World Editor is not open. For another window, take a windowId from capture_windows.");
+        }
+    }
+
+    public async Task<IReadOnlyList<CapturedWindow>> Sequence(string windowId, int maxDimension, int frameCount, CancellationToken cancellationToken, int[]? crop = null)
     {
         if (frameCount is < 1 or > 16) throw new ArgumentException("frameCount must be 1-16.");
         if (maxDimension is < 320 or > 3840) throw new ArgumentException("maxDimension must be 320-3840 pixels.");
@@ -145,6 +170,9 @@ public sealed partial class WindowCapture(Configuration configuration, Workbench
                     throw new InvalidOperationException("Unsupported capture dimensions (maximum 33,177,600 source pixels).");
                 if ((long)size.Width * size.Height * 4 * frameCount > 256L * 1024 * 1024)
                     throw new InvalidOperationException("Sequence exceeds 256 MiB source-frame budget. Request fewer frames.");
+                if (crop is not null && (crop.Length != 4 || crop[0] < 0 || crop[1] < 0 || crop[2] < 16 || crop[3] < 16 || crop[0] > size.Width - crop[2] || crop[1] > size.Height - crop[3]))
+                    throw new ArgumentException($"crop must be [left,top,width,height] inside the {size.Width}×{size.Height} window.");
+                var area = crop ?? [0, 0, size.Width, size.Height];
                 using var pool = Direct3D11CaptureFramePool.CreateFreeThreaded(device, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, size);
                 using var session = pool.CreateCaptureSession(item);
                 session.IsCursorCaptureEnabled = false;
@@ -180,11 +208,14 @@ public sealed partial class WindowCapture(Configuration configuration, Workbench
                         using var stream = new InMemoryRandomAccessStream();
                         var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream).AsTask(timeout.Token);
                         encoder.SetSoftwareBitmap(bitmap);
-                        var scale = Math.Min(1.0, (double)maxDimension / Math.Max(content.Width, content.Height));
-                        var width = Math.Max(1, (uint)Math.Round(content.Width * scale));
-                        var height = Math.Max(1, (uint)Math.Round(content.Height * scale));
-                        encoder.BitmapTransform.ScaledWidth = width;
-                        encoder.BitmapTransform.ScaledHeight = height;
+                        var scale = Math.Min(1.0, (double)maxDimension / Math.Max(area[2], area[3]));
+                        uint Scaled(int length) => Math.Max(1, (uint)Math.Round(length * scale));
+                        var scaledWidth = encoder.BitmapTransform.ScaledWidth = Scaled(content.Width);
+                        var scaledHeight = encoder.BitmapTransform.ScaledHeight = Scaled(content.Height);
+                        // Bounds apply after scaling.
+                        var (x, y) = ((uint)(area[0] * scale), (uint)(area[1] * scale));
+                        var (width, height) = (Math.Min(Scaled(area[2]), scaledWidth - x), Math.Min(Scaled(area[3]), scaledHeight - y));
+                        encoder.BitmapTransform.Bounds = new BitmapBounds { X = x, Y = y, Width = width, Height = height };
                         encoder.BitmapTransform.InterpolationMode = BitmapInterpolationMode.Fant;
                         await encoder.FlushAsync().AsTask(timeout.Token);
                         if (stream.Size > 16 * 1024 * 1024) throw new InvalidOperationException("PNG exceeds 16 MiB. Request a smaller maxDimension.");
@@ -201,12 +232,9 @@ public sealed partial class WindowCapture(Configuration configuration, Workbench
                         results.Add(new(bytes, new
                         {
                             windowId, target = selected.Window.Target, processId = selected.ProcessId,
-                            executable = selected.Executable, windowTitle = Title(selected.Handle),
+                            windowTitle = Title(selected.Handle),
                             capturedAt = captured.AcquiredAt, frameSystemRelativeTicks = frameTime.Ticks,
-                            sourceWidth = content.Width, sourceHeight = content.Height, width, height,
-                            mimeType = "image/png", backend = "Windows.Graphics.Capture",
-                            scope = "One window frame, without cursor. No activation, desktop capture, scripted bridge or injection. " +
-                                "Separate dialogs are separate capture_windows entries. A frame is not proof of application readiness; an application may display old or blank content."
+                            sourceWidth = content.Width, sourceHeight = content.Height, crop, width, height
                         }));
                     }
                     return results;

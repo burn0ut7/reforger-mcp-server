@@ -21,10 +21,10 @@ internal static class RuntimeCall
         var names = new List<string>();
         for (var i = 0; i < arguments.Length; i++)
         {
-            var arg = arguments[i];
+            var arg = Typed(arguments[i]);
             if (arg.ValueKind != JsonValueKind.Object || !arg.TryGetProperty("type", out var t) || t.ValueKind != JsonValueKind.String ||
                 !Primitive(t.GetString()) || !arg.TryGetProperty("value", out var value) || arg.EnumerateObject().Count() != 2)
-                throw new ArgumentException("Each argument must contain exactly type and value; supported types: int, float, bool, string, vector.");
+                throw new ArgumentException("Each argument is a plain value or contains exactly type and value; supported types: int, float, bool, string, vector.");
             var type = t.GetString()!;
             var name = "a" + i;
             declarations.Add($" {type} {name} = {Literal(type, value)};");
@@ -69,6 +69,21 @@ internal static class RuntimeCall
         var source = code.ToString().Replace("\r\n", "\n");
         if (Encoding.UTF8.GetByteCount(source) > 65536) throw new ArgumentException("Combined typed arguments exceed the runtime wrapper size limit.");
         return source;
+    }
+
+    // A plain value gets the type it is written as. The compiler still checks it against the method, so a whole number
+    // for a float parameter is refused and needs {type:"float"}.
+    internal static JsonElement Typed(JsonElement argument)
+    {
+        var type = argument.ValueKind switch
+        {
+            JsonValueKind.String => "string",
+            JsonValueKind.True or JsonValueKind.False => "bool",
+            JsonValueKind.Number => argument.TryGetInt32(out _) ? "int" : "float",
+            JsonValueKind.Array => "vector",
+            _ => null
+        };
+        return type is null ? argument : JsonSerializer.SerializeToElement(new { type, value = argument });
     }
 
     private static string Literal(string type, JsonElement value)

@@ -26,7 +26,8 @@ public sealed class WorkbenchMultiplayerTools(WorkbenchInstances instances)
             : throw new ArgumentException("action must be start, stop or configure."));
 
     [McpServerTool(Name = "workbench_multiplayer_setting", ReadOnly = false, Destructive = true, OpenWorld = false)]
-    [Description("Read live setting when value is absent; value+reason writes a stopped session. tool=dedicated|peers. Existing peer entries only. Strings raw, bools true/false, integers decimal. UI may persist changes.")]
-    public Task<object> Setting(string tool, [Description("dedicated: world,executable,profile,parameters,runPeers,maxFPS,peerExecutable. peers: executable,launchDelay. Both: peerCount (read-only), peer.INDEX.FIELD (zero-based): title,enabled,profile,parameters,autoJoin,autoReconnect,disableTimeout,windowed,forceUpdate,noFocus,maxFPS,width,height,x,y.")] string field, int processId, string? value = null, string? reason = null, CancellationToken cancellationToken = default)
-        => Report(() => instances.Session(processId).Multiplayer(tool, value is null ? "get" : "set", processId, field, value, reason, cancellationToken));
+    [Description("Read live setting when value is absent; value+reason writes a stopped session, values+reason several settings in one call ({\"peer.0.autoJoin\":\"true\"}), in order. tool=dedicated|peers. Existing peer entries only. Strings raw, bools true/false, integers decimal. UI may persist changes.")]
+    public Task<object> Setting(string tool, int processId, [Description("dedicated: world,executable,profile,parameters,runPeers,maxFPS,peerExecutable. peers: executable,launchDelay. Both: peerCount (read-only), peer.INDEX.FIELD (zero-based): title,enabled,profile,parameters,autoJoin,autoReconnect,disableTimeout,windowed,forceUpdate,noFocus,maxFPS,width,height,x,y.")] string? field = null, string? value = null, string? reason = null, Dictionary<string, string>? values = null, CancellationToken cancellationToken = default)
+        => Report(() => (field is null) == (values is null) || values is not null && value is not null ? throw new ArgumentException("Supply either field or values.")
+            : instances.Session(processId).Multiplayer(tool, value is null && values is null ? "get" : "set", processId, field, value, reason, cancellationToken, values));
 }

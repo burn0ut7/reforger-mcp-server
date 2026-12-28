@@ -518,10 +518,9 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
         finally { foreach (var stream in streams.Values) stream.Dispose(); }
     }, ct);
 
-    private static void Page(int offset, int limit, string? revision)
+    private static void Page(int offset, int limit)
     {
         if (offset < 0 || limit is < 1 or > 100) throw new ArgumentException("offset must be nonnegative; limit must be 1–100.");
-        if (offset > 0 && revision is null) throw new ArgumentException("Pass revision when paging.");
     }
     internal static string[] Terms(string query) => query.Length <= 500
         ? query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
@@ -541,7 +540,7 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
     public Task<object> Search(string query, string kind, string? extension, string? source, int offset, int limit,
         string? revision, CancellationToken ct) => Run(() => Checked(revision, ct, s =>
     {
-        Page(offset, limit, revision);
+        Page(offset, limit);
         if (!Kinds.TryGetValue(kind, out var extensions)) throw new ArgumentException("Unknown kind: " + string.Join(", ", Kinds.Keys));
         var terms = Terms(query);
         ValidateSource(s, source);
@@ -593,7 +592,7 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
 
     public Task<object> ReadText(string entryId, int offset, int limit, string? revision, CancellationToken ct) => Run(() => Checked(revision, ct, s =>
     {
-        Page(offset, limit, revision);
+        Page(offset, limit);
         var page = ReadPage(ReadDocument(s, entryId, ct), offset, limit);
         return Task.FromResult<object>(new { revision = s.Revision, entry = page.Entry, sha256 = page.Sha256,
             evidence = page.Entry.Extension == ".c" ? "Existing Enforce source; proto external declarations do not contain native bodies." : "Archive text; no resource conversion.",
@@ -604,7 +603,7 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
     {
         if (reads is null || reads.Length is < 1 or > 8 || reads.Any(r => r is null || string.IsNullOrWhiteSpace(r.EntryId) || r.EntryId.Length > 4096))
             throw new ArgumentException("reads must contain 1-8 entryId/offset/limit requests; entryId length 1-4096.");
-        foreach (var request in reads) Page(request.Offset, request.Limit, revision);
+        foreach (var request in reads) Page(request.Offset, request.Limit);
         if (reads.Sum(r => r.Limit) > 200) throw new ArgumentException("Batch requested limits must total at most 200 lines.");
         var pages = new TextPage?[reads.Length];
         var errors = new string?[reads.Length];
@@ -663,13 +662,13 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
         ScanText([query], pathQuery, offset, limit, revision, ct, source, false);
 
     public Task<object> SearchBatch(string[] queries, string pathQuery = "", string? source = null,
-        string? revision = null, CancellationToken ct = default) =>
-        ScanText(queries, pathQuery, 0, 3, revision, ct, source, true);
+        string? revision = null, CancellationToken ct = default, int limit = 3) =>
+        ScanText(queries, pathQuery, 0, Math.Min(limit, 20), revision, ct, source, true);
 
     private Task<object> ScanText(string[] queries, string pathQuery, int offset, int limit, string? revision,
         CancellationToken ct, string? source, bool batch) => Run(() => Checked(revision, ct, s =>
     {
-        Page(offset, limit, revision);
+        Page(offset, limit);
         if (queries is null || queries.Length is < 1 or > 8)
             throw new ArgumentException("Supply 1–8 queries.");
         if (queries.Any(string.IsNullOrWhiteSpace))

@@ -75,10 +75,10 @@ public sealed partial class WorkbenchSession(Configuration configuration, Workbe
         };
     }, ct);
 
-    public Task<object> Reload(int processId, CancellationToken ct)
+    public Task<object> Reload(int processId, CancellationToken ct, bool play = false)
     {
         if (processId <= 0) throw new ArgumentException("processId must come from workbench_status.");
-        return Start(token => ExecuteCore(processId, token), ct);
+        return Start(token => play ? ReloadAndPlay(processId, token) : ExecuteCore(processId, token), ct);
     }
 
     public async Task<object> OpenWorld(string resourceName, int processId, CancellationToken ct, bool prefab = false)
@@ -153,6 +153,19 @@ public sealed partial class WorkbenchSession(Configuration configuration, Workbe
                 present: result => result is RuntimeResult runtime ? runtime.Present(record.Id) : ToolOutput.Native(result));
         var completed = await record.Work;
         return completed is RuntimeResult finished ? finished.Present(record.Id) : ToolOutput.Native(completed, record.Id);
+    }
+
+    // Play starts only on scripts that compiled.
+    private object ReloadAndPlay(int processId, CancellationToken ct)
+    {
+        var result = System.Text.Json.JsonSerializer.SerializeToNode(ExecuteCore(processId, ct), Configuration.Json)!.AsObject();
+        if (result["state"]?.GetValue<string>() != "reloaded") return result;
+        using var process = SelectProcess();
+        var started = System.Text.Json.JsonSerializer.SerializeToNode(logs.WithLog(process, true, () => NativeWorkbench.Execute(process, ct, play: "start")), Configuration.Json)!.AsObject();
+        result.Remove("play");
+        result["playState"] = started["state"]?.DeepClone();
+        result["log"] = started["log"]?.DeepClone();
+        return result;
     }
 
     private object ExecuteCore(int processId, CancellationToken ct)
@@ -241,6 +254,13 @@ public sealed partial class WorkbenchSession(Configuration configuration, Workbe
         };
         if (!CaptureNative.EnumWindows(callback, 0)) throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error());
         return handles.Select(AutomationElement.FromHandle).ToArray();
+    }
+    internal static bool Press(AutomationElement dialog, string name)
+    {
+        var button = dialog.FindFirst(TreeScope.Descendants, new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button), new PropertyCondition(AutomationElement.NameProperty, name)));
+        if (button is null || !button.TryGetCurrentPattern(InvokePattern.Pattern, out var pattern)) return false;
+        ((InvokePattern)pattern).Invoke();
+        return true;
     }
     private static bool IsModal(AutomationElement window) => window.TryGetCurrentPattern(WindowPattern.Pattern, out var p) && ((WindowPattern)p).Current.IsModal;
     private static AutomationElement RequiredWindow(AutomationElement[] windows, string id) =>

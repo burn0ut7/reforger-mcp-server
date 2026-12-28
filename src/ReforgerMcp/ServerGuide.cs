@@ -10,10 +10,10 @@ internal static class ServerGuide
         Which tools to look for:
         - Game scripts, prefabs, configs, layouts: script_api (class or method), pak_resolve (prefab merged with its parents), pak_search_text, pak_search, pak_read. Do not guess names.
         - Check an addon on disk for broken links, GUIDs, classes and labels: addon_check.
-        - Editor: workbench_status, workbench_open_project, workbench_runtime_setup, workbench_reload_scripts, workbench_open_world, workbench_play, and entity and prefab tools.
+        - Editor: workbench_status, workbench_open_project, workbench_runtime_setup, workbench_reload_scripts (play=true), workbench_import (models, textures, sounds), workbench_open_world, workbench_play, and entity and prefab tools.
         - Live game: workbench_runtime_inspect, workbench_runtime_call (batch with calls), workbench_multiplayer, log_read, log_wait.
         - Long or automated tests: test_server runs an addon without an editor while you keep working; the result comes to you.
-        - Seeing it: capture_windows, capture_screenshot, workbench_camera. Native engine internals: engine_* tools.
+        - Seeing it: capture_screenshot(processId), workbench_camera. Native engine internals: engine_* tools.
 
         Rules:
         - Several chats share this server. Call workbench_status first, then open your own editor with workbench_open_project(instance="<addon>-<topic>") and pass its processId to every call. Never use, reload or close an editor this chat did not open, unless the user says so.

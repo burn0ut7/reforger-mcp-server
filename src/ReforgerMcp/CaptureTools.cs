@@ -26,19 +26,21 @@ public sealed class CaptureTools(WindowCapture capture)
     }
 
     [McpServerTool(Name = "capture_screenshot", ReadOnly = true, OpenWorld = false)]
-    [Description("Capture windowId from capture_windows as PNG content plus metadata. One capture at a time; 10-second deadline.")]
-    public async Task<CallToolResult> Screenshot(string windowId,
+    [Description("PNG of a window. With processId of a Workbench or client, no capture_windows is needed: it shows only the game picture (the viewport of World Editor), or view=window for the whole window with its panels. windowId from capture_windows selects any other window. A dialog is a window of its own; a picture can be older than the last change by a frame.")]
+    public async Task<CallToolResult> Screenshot(string? windowId = null,
         [Description("Maximum image width/height, preserving aspect ratio without upscaling; 320-3840.")] int maxDimension = 1600,
+        int? processId = null, [Description("game or window")] string? view = null,
+        [Description("[left,top,width,height] in window pixels, for detail at full resolution.")] int[]? crop = null,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            var result = await capture.Screenshot(windowId, maxDimension, cancellationToken);
+            var result = await capture.Screenshot(windowId, maxDimension, cancellationToken, processId, view, crop);
             return new CallToolResult
             {
                 Content =
                 [
-                    new TextContentBlock { Text = JsonSerializer.Serialize(result.Metadata, Configuration.Json) },
+                    new TextContentBlock { Text = ToolOutput.Compact(result.Metadata).ToJsonString() },
                     ImageContentBlock.FromBytes(result.Png, "image/png")
                 ]
             };

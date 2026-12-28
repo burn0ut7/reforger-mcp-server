@@ -84,12 +84,13 @@ Start with `workbench_status`, then use `pak_search_text` for API declarations, 
 | Tool | Purpose |
 |---|---|
 | `capture_windows` | List eligible editor/client windows with process IDs, titles and temporary selection IDs. |
-| `capture_screenshot` | Return a selected window as a PNG image plus metadata, without activating it. |
+| `capture_screenshot` | Picture of the game view of an editor or client by `processId`, or of any listed window, without activating it. |
+| `workbench_import` | [Import or reimport source files](docs/workbench-import.md) (.fbx, textures, .wav) and return their resource names or what failed. |
 | `capture_video` | Record [silent MP4 and a frame review page](docs/window-capture.md) for motion checks in any configured window or a complete animation preview. |
 | `capture_sequence` | Return a short sequence of window frames with native timestamps for motion inspection. |
 | `workbench_status` | Every editor with its log source and the servers/clients it started, plus `pak` catalogue freshness, source coverage and revision; project readiness remains unverified. |
 | `workbench_project_context` | Observe the actual current project and loaded/available addons, mounted paths, on-disk dependencies and local module declarations; return a token for packed/unpacked project preparation. |
-| `workbench_reload_scripts` | Full native validation/reload of Game and Workbench modules; takes only `processId`. |
+| `workbench_reload_scripts` | Full native validation/reload of Game and Workbench modules; `play=true` starts Play right after a successful compile. |
 | `workbench_open_project` | Directly launch an absolute `.gproj` path with configured dependency directories; refuse if Workbench is running. |
 | `workbench_animation` | [Author and export scripted object events](docs/workbench-animation.md), preview them in embedded Play and control existing cinematic scenes. |
 | `workbench_animation_record` | [Record game physics or a driven vehicle](docs/workbench-animation.md#record-simulated-motion) and import the take as a TimelineKit clip. |
@@ -112,12 +113,12 @@ Start with `workbench_status`, then use `pak_search_text` for API declarations, 
 | `workbench_multiplayer_status` | Inspect live dedicated/Peer Tool settings, processes and candidate logs. |
 | `test_server` | [Run an addon in a windowless dedicated server](docs/workbench-multiplayer.md#test-server) while you keep editing it; its result comes back by itself. |
 | `workbench_multiplayer` | [Start/stop dedicated servers and peers](docs/workbench-multiplayer.md) through their existing plugin functions. |
-| `workbench_multiplayer_setting` | Read or deliberately change one live setting, preserving other options. |
+| `workbench_multiplayer_setting` | Read one live setting or deliberately change one or several, preserving other options. |
 | `workbench_play_status` | Observe whether the World Editor is playing on its main thread. |
 | `workbench_play` | [Start or stop Play](docs/workbench-play.md), guarded against toggling an already matching state. |
 | `workbench_runtime_setup` | Inspect setup, install the bridge into the mounted Workbench profile, or enable and persist NET API when off; verify live readiness. |
 | `workbench_runtime_inspect` | Without an entity, read whether embedded Play is running and its world; otherwise read a named live entity and supported reflected component fields during Play. |
-| `workbench_runtime_call` | Validate and invoke one method, or up to 16 `calls` in order; return full values with the script output and errors each call wrote. Read original diagnostics with `workbench_operation(details=true)`. |
+| `workbench_runtime_call` | Validate and invoke one method, or up to 16 `calls` in order with pauses and conditions between them; return full values with the script output and errors each call wrote. Read original diagnostics with `workbench_operation(details=true)`. |
 | `log_wait` | Wait until a log line, a script error or the end of a process, instead of polling. |
 | `workbench_operation` | Wait for the pending `operationId` of any Workbench tool, including UI actions. |
 | `workbench_windows` | Read visible Workbench windows, popup text and actionable buttons. |

@@ -957,7 +957,6 @@ internal static partial class NativeWorkbench
         if (Marshal.GetLastWin32Error() != 2) return new { state = "unavailable", message = "Cannot inspect native operation claim: " + new Win32Exception(Marshal.GetLastWin32Error()).Message };
         return new { state = "not_active", message = "Binary compatibility and readiness are checked at native dispatch." };
     }
-    static void CheckHash(string path, string hash) { using var file = File.OpenRead(path); if (!Convert.ToHexString(SHA256.HashData(file)).Equals(hash, StringComparison.OrdinalIgnoreCase)) throw new Exception("Unsupported native Workbench binary; reanalyze and update the isolated profile. No fallback: " + path); }
     static void Check(bool ok) { if (!ok) throw new Win32Exception(Marshal.GetLastWin32Error()); }
     sealed class E
     {

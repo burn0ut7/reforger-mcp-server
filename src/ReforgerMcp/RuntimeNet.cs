@@ -42,9 +42,9 @@ internal static class RuntimeNet
         finally { Marshal.FreeHGlobal(memory); }
     }
 
-    internal static JsonElement Call(int port, object request)
+    internal static JsonElement Call(int port, object request, int seconds = 15)
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
         using var client = new TcpClient(AddressFamily.InterNetwork);
         bool dispatched = false;
         try

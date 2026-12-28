@@ -122,18 +122,12 @@ await Reject(() => store.ReadBatch([], revision, default), "empty read batch rej
 await Reject(() => store.ReadBatch(Enumerable.Repeat(readRequests[0], 9).ToArray(), revision, default), "oversized read batch rejected");
 await Reject(() => store.ReadBatch([new("missing", 0, 100), new("missing", 0, 100), new("missing", 0, 1)], revision, default), "aggregate line limit enforced");
 await Reject(() => store.ReadBatch(readRequests, "wrong", default), "wrong batch revision fails whole request");
-await Reject(() => store.ReadBatch([readRequests[0]], null, default), "batch paging requires revision");
+Check(Json(await store.ReadBatch([new("packed/sample.pak/screen.layout", 1, 2)], null, default)).GetRawText().Contains("nextOffset"), "batch paging works without a revision");
 var pakTools = new PakTools(store);
-try
-{
-    await pakTools.SearchText(queries: ["LadderComponent"], limit: 8);
-    throw new Exception("Batch accepted an incompatible top-level limit");
-}
-catch (ModelContextProtocol.McpException ex)
-{
-    Check(ex.Message.Contains("omit limit and offset") && ex.Message.Contains("Use query"),
-        "batch validation explains exactly how to repair the request");
-}
+await Reject(() => pakTools.SearchText(queries: ["LadderComponent"], offset: 1), "offset pages single queries only");
+Check(Json(await store.SearchBatch(["LadderComponent"], limit: 1)).GetProperty("groups")[0].GetRawText().Length <
+    Json(await store.SearchBatch(["LadderComponent"], limit: 8)).GetProperty("groups")[0].GetRawText().Length, "limit applies to each query of a batch");
+Check(Json(await pakTools.Read(entryId: "packed/sample.pak/screen.layout", limit: 500)).GetProperty("lines").GetArrayLength() <= 100, "larger read limit is capped");
 var defaultWindow = Json(await pakTools.Read(entryId: "packed/sample.pak/screen.layout", revision: revision));
 var largerWindow = Json(await pakTools.Read(entryId: "packed/sample.pak/screen.layout", limit: 30, revision: revision));
 Check(defaultWindow.GetProperty("lines").GetArrayLength() == 20 && largerWindow.GetProperty("lines").GetArrayLength() == 30 &&
@@ -151,7 +145,7 @@ Check(Hits(longSingle)[0].GetProperty("truncated").GetBoolean() && Hits(longSing
     Hits(longBatch.GetProperty("groups")[0])[0].GetProperty("truncated").GetBoolean() &&
     Hits(longBatch.GetProperty("groups")[0])[0].GetProperty("text").GetString()!.Length == 180,
     "grouped matches preserve single/batch truncation bounds");
-await Reject(() => store.SearchText("x", "", 1, 10, null, default), "paging requires revision");
+_ = await store.SearchText("x", "", 1, 10, null, default); // Paging needs no revision.
 await Reject(() => store.SearchText("x", "", 0, 10, "wrong", default), "wrong revision rejected");
 using (var cancel = new CancellationTokenSource())
 {
