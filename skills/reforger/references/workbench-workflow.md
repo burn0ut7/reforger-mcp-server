@@ -31,14 +31,14 @@ Several chats work at the same time. All of them share one MCP server, and each 
 | What you see | Do this |
 | --- | --- |
 | An editor this chat opened | Keep using it. |
-| No editor running | Open a named instance anyway, so a later chat or the user can open theirs beside it. |
-| Only other editors: another instance, or one without an `instance` name | Leave them alone and open your own named instance. An unnamed editor is the user's unless they tell you to use it. |
+| No editor running | Once the task needs Workbench, open a named instance so others can run alongside it. |
+| Only other editors: another instance, or one without an `instance` name | Leave them alone. When needed, open your own named instance. An unnamed editor is the user's unless they tell you to use it. |
 | The addon you will edit is loaded in another editor, as its project or as a dependency (`workbench_project_context` lists both) | Do not open the same folder again; both editors would write the same files. For work that can be split, use [a separate copy](#two-editors-on-one-addon). Otherwise do the work that needs no editor, tell the user which editor has it, and ask whether to use that editor or wait. |
 
 **Open yours**
 
 1. `workbench_open_project(projectPath, instance="<addon>-<topic>")`, for example `my-addon-hud`. The name shows other chats whose it is. If the name is taken and this chat did not open it, choose another. Reuse your own closed name to get its settings back.
-2. Keep the returned `processId`, and pass it to every Workbench and `log_read` call.
+2. Pass the returned `processId` to `log_read` and every Workbench call that accepts it. Selection and operation IDs already identify the instance.
 3. `workbench_runtime_setup(action="wait", processId)` once. It returns when the editor is ready, its scripts fail to compile (with the errors) or a dialog needs an answer.
 4. Check with `workbench_project_context(processId)` that your addon is loaded and `missingDependencies` is absent.
 
@@ -51,17 +51,33 @@ The instance has its own settings, profile, logs, NET API port and dedicated-ser
 - If you lost the `processId`, for example after a long chat, find your instance name in `workbench_status`. If your editor crashed, open the same name again.
 - Embedded Play with the Peer Tool is not separated between editors. Test several players with a dedicated server from your instance.
 
-**Keep it open or close it**
+If `workbench_open_project` has no `instance` input, follow [MCP recovery](mcp-recovery.md).
 
-An open editor takes 5 GB of memory or more, and opening it again takes long. So decide by what comes next:
+### What to keep open
 
-- More tests are planned, or you are still changing the addon: leave it open and call nothing. Never close and reopen between tests.
-- No more tests are planned: save, then `workbench_close(processId)` in the same turn, before the final answer. It also ends the server and clients that the editor started. With `unsaved` it stays open: save and close again, or use `action="discard"` for changes nobody needs.
-- The next test waits for something slow, such as an answer from the user, and will surely follow: `workbench_close(processId, action="keep", hours=4)`.
+Default to one Workbench. Test in place when the result decides the next step. For independent work prefer [a headless test](#work-while-a-test-runs). Open a second Workbench for isolation or when useful overlap (at most the shorter of the test and independent work) clearly beats setup and resource contention. Keep the current setup for marginal gains.
 
-An editor that a chat opened and then forgot is closed after 60 minutes without calls, file changes in its addon or its dependencies, a running test, or use by the user. It is never closed with unsaved work. If a call says that your editor was closed, open the same instance name again. Close nothing you did not open.
+Decide per instance after each batch, pass or fail.
 
-If `workbench_open_project` has no `instance` input, the running server or your tool list is outdated: see [MCP recovery](mcp-recovery.md). Until that is fixed, do not close or switch an editor someone else is using.
+- **Spare Workbench.** Keep it for a definite next use soon. If reuse is distant, uncertain or unnecessary, close the whole instance with `workbench_close(processId)` once its games are done. Skip separate window cleanup. `unsaved` leaves it open. Avoid relying on the default 60-minute idle timeout.
+- **Workbench still needed.** Keep World Editor ready for active authoring and immediate reruns, including quick fixes. Close just the test World Editor when testing gives way to other work or a longer wait. Plain Reload and `test_server` need no world. For extended script work, close a clean main world if reload savings clearly outweigh closing and reopening it. Factor in memory pressure.
+
+Only close a saved, clean world you opened. Keep its `resourceName`. Stop active embedded Play with `workbench_play(processId, action="stop")`. From `workbench_windows(processId)`, use the `windowId` of `Arma4WorkbenchApp.worldEditorMain` in `workbench_window_action(selectionId=windowId, action="close")`. Cancel unexpected save prompts. After `invoked`, verify once with `workbench_windows(processId, details=false)`. Reopen with `workbench_open_world(processId, resourceName)` when needed.
+
+On older servers without `workbench_close`, retire a clean, game-free instance by closing `Arma4WorkbenchApp.ResourceManagerMain` the same way. Verify process exit.
+
+**Local timing guide.** Mean MCP wall time in seconds, 2026-12-29. Minimal addon, `MpTest`, six other Workbenches running. Use recent project timings when available.
+
+| Operation | Seconds | Runs |
+| --- | ---: | ---: |
+| Launch named Workbench through project check | 8.4 | 6 |
+| Exit Workbench with clean world open | 3.8 | 3 |
+| Open World Editor and load world | 3.9 | 6 |
+| Close World Editor and verify | 2.8 | 3 |
+| Start / stop Play | 3.8 / 3.1 | 3 each |
+| Reload with world open / after closing | 6.2 / 5.2 | 3 each |
+
+Closing and reopening broke even at about seven reloads here. Keep the world open near that point.
 
 ### Two editors on one addon
 
@@ -106,7 +122,7 @@ Use the base game's `{96A8AF57260A7392}worlds/MP/MpTest/MpTest.ent` unless the t
 
 - To place your own entities, make a small world in the test addon whose `.ent` holds only `SubScene { Parent "{96A8AF57260A7392}worlds/MP/MpTest/MpTest.ent" }`, and put the entities in `<World>_Layers/default.layer`.
 - When the test needs its own game mode, use `MpTest_Empty` as described below. `MpTest` already has a game mode, and a world should have only one. `MpTest_Basic` has none either.
-- `MpTest` has no AI world and no large terrain. Use Everon, Arland or the mission's own world for AI navigation, long distances, terrain or radio range, map and location data, streaming, performance, or when that world is what is being tested. Say which reason applies, and return to `MpTest` afterwards.
+- `MpTest` has no AI world and no large terrain. Use Everon, Arland or the mission's own world for AI navigation, long distances, terrain or radio range, map and location data, streaming, performance, or when that world is what is being tested. Say why and return to `MpTest` when the next test permits.
 
 **Your own game mode.** Use `SubScene { Parent "{049B18BF1CE2A44C}worlds/MP/MpTest/MpTest_Empty.ent" }` and put these in the layer:
 
@@ -140,12 +156,12 @@ Measured on 2026-12-28 with 60-second tests: eight script changes with one test 
 
 | Situation | Do this |
 | --- | --- |
-| Test longer than about 20 seconds, and the next work does not depend on it | Overlap them. |
-| The result decides what to build next | Wait for it, or work on another part meanwhile. |
-| Several independent checks | One server each, started together. See below when memory is short. |
-| The test measures performance or exact timing | Run it alone. Other servers and a reload take processor time from it. |
-| The next work changes prefabs, layouts or worlds the test uses | Wait, or test [a separate copy](#two-editors-on-one-addon): resources load when first used, unlike scripts. |
-| The test needs a screen, input, sound, a local player or editor tools | Use Play in your Workbench. If it is long, open a separate copy as a second instance. |
+| The result decides what to build next | Test in place. |
+| Independent work can overlap the test | Use `test_server` when it covers the check. Run independent checks together if memory allows. |
+| Functional checks or rough comparisons | Parallel runs are fine. Keep conditions comparable. |
+| Reliable performance numbers or exact timing | Run in isolation. Avoid concurrent reloads and tests. |
+| The next work changes prefabs, layouts or worlds the test uses | Wait, or test [a separate copy](#two-editors-on-one-addon). Resources load when first used, unlike scripts. |
+| The test needs a screen, input, sound, a local player or editor tools | Use Play. If [parallel work pays off](#what-to-keep-open), test a separate copy in a second instance while editing and reloading the main one. |
 
 A pass applies to the version the server started with. If you changed the tested code meanwhile, run the test again on the final version.
 
@@ -192,7 +208,7 @@ Every action already returns its final state, so do not confirm it with a status
 | When does a delayed effect, a mission start or a player join happen? | `log_wait(processId, query, startLine=<nextLine of the action>)`. If nothing prints it, add a temporary `Print` with a unique word. |
 | Is the new editor ready? | `workbench_runtime_setup(action="wait")` |
 | Is a `pending` action finished? | Call its `poll` tool once. It holds the request until something changes. |
-| What was the result of a long test? | Nothing: the report [comes to you](#work-while-a-test-runs) |
+| What did `test_server` report? | [Collect the result](#work-while-a-test-runs) on your next call or wait for it. |
 
 A status call is right in four cases: at the start of a task with unknown state, after someone else may have changed the editor, after an uncertain or failed result, and before a step that would be harmful in the wrong state.
 

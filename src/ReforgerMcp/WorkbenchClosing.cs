@@ -199,7 +199,7 @@ public sealed class WorkbenchClosing(Configuration configuration, WorkbenchInsta
 public sealed class WorkbenchClosingTools(WorkbenchInstances instances, WorkbenchClosing closing)
 {
     [McpServerTool(Name = "workbench_close", ReadOnly = false, Destructive = true, OpenWorld = false)]
-    [Description("End the use of your own named editor. close: when no more tests are planned, closes it with the servers and clients it started; returns unsaved, and stays open, if something is not saved. discard: the same but drops unsaved changes. keep: stays open for hours although nothing uses it. Between tests call nothing: an editor stays open while its chat makes calls or changes files of its addon.")]
+    [Description("Manage the entire named Workbench instance. close shuts down Workbench and its servers and clients, returning unsaved and staying open if changes need saving. discard also drops unsaved changes. keep extends the idle timeout. To close only World Editor, use workbench_window_action on its windowId.")]
     public async Task<object> Close(int processId, string action = "close", [Description("For keep: 1-24.")] int hours = 4, CancellationToken cancellationToken = default)
     {
         try

@@ -16,8 +16,8 @@ internal static class ServerGuide
         - Seeing it: capture_screenshot(processId), workbench_camera. Native engine internals: engine_* tools.
 
         Rules:
-        - Several chats share this server. Call workbench_status first, then open your own editor with workbench_open_project(instance="<addon>-<topic>") and pass its processId to every call. Never use, reload or close an editor this chat did not open, unless the user says so.
-        - Leave your editor open while more tests are planned. When none are, end with workbench_close(processId).
+        - Several chats share this server. Call workbench_status first. Reuse your instance or open one with workbench_open_project(instance="<addon>-<topic>"). Pass its processId wherever accepted. Never use, reload or close an editor this chat did not open, unless the user says so.
+        - Keep World Editor ready for immediate reruns. Close idle test World Editors between batches. Retire spare Workbenches with workbench_close when reuse is distant or uncertain.
         - Actions wait and return their final result. Do not poll or loop over status tools; use log_wait for later events. If a result is pending, call its poll tool with the given arguments.
         - Batch independent reads. Answers are compact; details=true returns everything where a tool offers it.
         - Never repeat an action whose outcome is uncertain. Check the state or log first.

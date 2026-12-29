@@ -24,7 +24,7 @@ public sealed class WorkbenchScriptTools(WorkbenchInstances instances)
         })));
 
     [McpServerTool(Name = "workbench_reload_scripts", ReadOnly = false, Destructive = true, OpenWorld = false)]
-    [Description("Reload scripts after automatically stopping embedded Play, with World Editor open. Saved tabs only; no automatic save. Returns fresh compile diagnostics or explicit unavailability. play=true starts Play right after a successful compile; playState says whether it runs, and log.nextLine is the startLine for log_wait.")]
+    [Description("Reload scripts with World Editor open or closed. Stops embedded Play automatically. Saved tabs only; no automatic save. Returns fresh compile diagnostics or explicit unavailability. play=true starts Play right after a successful compile; playState says whether it runs, and log.nextLine is the startLine for log_wait.")]
     public Task<object> Reload(int processId, bool play = false, CancellationToken cancellationToken = default)
         => Report(() => instances.Session(processId).Reload(processId, cancellationToken, play));
 

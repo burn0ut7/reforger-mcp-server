@@ -16,7 +16,7 @@ Base decisions on the installed dataset: scripts, API declarations, prefabs, lay
 
 Reuse evidence while its revision is valid, and keep entry IDs, lines and revisions with findings. Search and read check freshness themselves; run `pak_prepare` only when they report a stale or unprepared catalogue, or for a deliberate scope change. Empty matches do not establish absence. Stored data does not establish active overrides or live behavior.
 
-The user authorizes opening, closing and relaunching Workbench as needed for the task. Prefer in-place Reload, and preserve unsaved work, settings and the active world. Other chats work at the same time: before the first Workbench step, follow [Use your own Workbench](references/workbench-workflow.md#use-your-own-workbench). Never take over an editor this chat did not open, and never start a second MCP server.
+The user authorizes opening, closing and relaunching Workbench as needed for the task. Before the first Workbench step, follow [Use your own Workbench](references/workbench-workflow.md#use-your-own-workbench). Prefer in-place Reload and preserve unsaved work, settings and the active authoring world. [Decide what to keep open](references/workbench-workflow.md#what-to-keep-open) before starting another instance or leaving one idle. Never take over an editor this chat did not open, and never start a second MCP server.
 
 If Reforger MCP is unavailable or failing, follow [MCP recovery](references/mcp-recovery.md) and then resume the required verification. Do not skip it.
 
