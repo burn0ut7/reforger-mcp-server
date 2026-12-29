@@ -73,6 +73,8 @@ public sealed class ToolActivityLog : IDisposable
     private string slowestTool = "none";
     private long slowestCall;
     private bool closed, warned;
+    private long nextMemorySample, peakCommit, peakWorkingSet;
+    private string memoryPeak = "";
 
     public ToolActivityLog(string directory, string transport)
     {
@@ -101,7 +103,7 @@ public sealed class ToolActivityLog : IDisposable
             usageKey = usage.ContainsKey(tool) || usage.Count < 128 ? tool : "other";
             usage[usageKey] = usage.GetValueOrDefault(usageKey) + 1;
             Detail($"START call={id} tool={tool} params={SafeParameters(request.Params?.Arguments, tool)}");
-            Summary(false);
+            Summary(false, tool);
         });
         var start = Stopwatch.GetTimestamp();
         var error = "none";
@@ -162,7 +164,7 @@ public sealed class ToolActivityLog : IDisposable
                     $" response_text_bytes={responseSize?.TextBytes.ToString(CultureInfo.InvariantCulture) ?? "unavailable"}" +
                     $" response_structured_bytes={responseSize?.StructuredBytes.ToString(CultureInfo.InvariantCulture) ?? "unavailable"}" +
                     $" response_nontext_blocks={responseSize?.NonTextBlocks.ToString(CultureInfo.InvariantCulture) ?? "unavailable"}");
-                Summary(false);
+                Summary(false, tool);
             });
         }
     }
@@ -236,11 +238,34 @@ public sealed class ToolActivityLog : IDisposable
         detailEnd = stream.Position;
     }
 
+    // Keep the OS high-water marks even after detail logging is full. Sample only at
+    // activity boundaries, at most once a second, without an idle timer or a forced GC.
+    // The nearby tool and managed memory describe the observation, not necessarily the peak.
+    private void SampleMemory(bool final, string near)
+    {
+        long now = Environment.TickCount64;
+        if (!final && now < nextMemorySample) return;
+        nextMemorySample = now + 1000;
+        try
+        {
+            using var process = Process.GetCurrentProcess();
+            peakWorkingSet = Math.Max(peakWorkingSet, process.PeakWorkingSet64);
+            long peak = process.PeakPagedMemorySize64;
+            if (peak <= peakCommit) return;
+            peakCommit = peak;
+            memoryPeak = $" peak_commit_bytes={peak} observed_utc={DateTime.UtcNow:O} observed_near={near}" +
+                $" observed_private_bytes={process.PrivateMemorySize64} observed_heap_bytes={GC.GetTotalMemory(false)}" +
+                $" last_gc_commit_bytes={GC.GetGCMemoryInfo().TotalCommittedBytes}";
+        }
+        catch (Exception) { /* Process counters may be unavailable. Keep the activity summary intact. */ }
+    }
+
     // Replace the footer, so long-lived sessions retain current totals after the detail cap.
-    private void Summary(bool final)
+    private void Summary(bool final, string near = "session")
     {
         if (stream is null) return;
-        var text = Line($"SUMMARY state={(final ? "ended" : "active")} calls={calls} completed={completed} failures={failures} in_flight={calls - completed} elapsed_ms={Number(Stopwatch.GetElapsedTime(started).TotalMilliseconds)} accumulated_tool_ms={Number(totalMs)} slowest_call={slowestCall} slowest_tool={slowestTool} slowest_ms={Number(slowestMs)} omitted_detail_lines={omitted} per_tool={JsonSerializer.Serialize(usage)} timing_per_tool={JsonSerializer.Serialize(timingUsage)} runtime_per_method={JsonSerializer.Serialize(runtimeUsage)} response_per_tool={JsonSerializer.Serialize(responseUsage)}");
+        SampleMemory(final, near);
+        var text = Line($"SUMMARY state={(final ? "ended" : "active")} calls={calls} completed={completed} failures={failures} in_flight={calls - completed} elapsed_ms={Number(Stopwatch.GetElapsedTime(started).TotalMilliseconds)} accumulated_tool_ms={Number(totalMs)} slowest_call={slowestCall} slowest_tool={slowestTool} slowest_ms={Number(slowestMs)} peak_working_set_bytes={peakWorkingSet}{memoryPeak} omitted_detail_lines={omitted} per_tool={JsonSerializer.Serialize(usage)} timing_per_tool={JsonSerializer.Serialize(timingUsage)} runtime_per_method={JsonSerializer.Serialize(runtimeUsage)} response_per_tool={JsonSerializer.Serialize(responseUsage)}");
         var bytes = Encoding.UTF8.GetBytes(text);
         stream.Position = detailEnd;
         stream.Write(bytes.AsSpan(0, Math.Min(bytes.Length, SummaryReserve)));

@@ -6,7 +6,7 @@ Use this optional fixture for [in-world model review](model-workflow.md#required
 
 1. Use [your own isolated Workbench instance](workbench-workflow.md#use-your-own-workbench) with a disposable offline test addon that loads the art. Keep the fixture outside production. Copy the Enforce block below into the test addon's `Scripts/Game/RFM_ModelReviewComponent.c`. Reload Game scripts and check for errors.
 2. In a clean test world with an ordinary active camera, put a stationary `GenericEntity` named `RFM_Bench` at the review origin. Add `RFM_ModelReviewComponent` to it. The Reforger MCP entity tools support creating the entity, inspecting it for an edit token and adding the component via `workbench_edit_entity`. Alternatively spawn a test prefab containing the component in your test harness and give its entity that name. Avoid saving to a shared world.
-3. Record the known prior exposure mode and any manual value. Use a test camera with known automatic exposure when possible. Keep the world and lighting stable. Add neutral controls, a reflective reference and a known size as described in the model guide. Start embedded Play and allow the original camera to initialize.
+3. Record the known prior exposure mode and any manual value. Use a test camera with known automatic exposure when possible. Keep the world and lighting stable. Add neutral controls, a reflective reference and a known size as described in the model guide. The [scale and material reference](model-reference-strip.md) includes a Blender MCP generator and test procedure. Start embedded Play and allow the original camera to initialize.
 
 ## Repeat a view
 
@@ -15,12 +15,14 @@ Call `workbench_runtime_call` directly with the instance's process ID, entity na
 | Method | Arguments in order | Evidence |
 | --- | --- | --- |
 | `Show` | string GUID-qualified XOB from the actual import, vector world-axis offset [0,0,0] m, vector `SetAngles` rotation [0,0,0] degrees | Mesh identity and local bounds at unit scale. Only a successful call replaces the fixture's preview. Reject the view if loading failed. |
+| `Reference` | string GUID-qualified control XOB, vector position, vector rotation | Add a second, independent reference at LOD0. Place it beside the subject under the same light. |
+| `HideReference` | none | Remove only that control for a clean view. |
 | `Frame` | vector [1,1.5,4], vector [0,1,0], float 45 | Eye, target and vertical FOV in degrees. Adjust to the real size. Use the same aim and FOV for distance comparisons. |
 | `ReadView` | none | Check the active camera, pose and actual HDR brightness in a later call after settling. |
 | `Projection` | none | Equal lengths across and up should project equally in the viewport. Check that the saved image preserves that aspect with a visible round or square reference. |
 | `Exposure` | float from the settled baseline or −1 for auto | Check a later `ReadView`. Reject clipped patches or overrides by another controller. This does not lock white balance. |
 | `Level` | int 0, then each confirmed level in turn, then −1 | Request one level on the isolated mesh. Capture **between** calls after settling. Confirm rendered changes. A request alone does not identify the rendered level. |
-| `Clear` | float −1 for previous auto, or the known previous manual value | Clear the preview and restore the prior view. Confirm the original camera and exposure visually. Stop isolated Play if another camera took over. |
+| `Clear` | float −1 for previous auto, or the known previous manual value | Remove both test meshes and restore the prior view. Confirm the original camera and exposure visually. Stop isolated Play if another camera took over. |
 
 Check that the sun, shadows and sky make sense for the intended time before judging colour. Record the weather and local time as the engine actually reports them. Start in automatic exposure and let the camera settle. Request `ReadView` again in a separate call. If the value is drifting, the lighting changed or the image is almost black, discard the sample and establish a fresh baseline. For a controlled comparison hold that baseline with `Exposure`, measure it again after the next rendered frame and repeat the same pose. Start a fresh baseline for substantially different light levels. Do not carry a fixed value from a night scene into daylight or reuse a number from another project. Return to auto for a normal gameplay check and verify it with a later reading before `Clear`.
 
@@ -38,11 +40,34 @@ class RFM_ModelReviewComponentClass : ScriptComponentClass
 class RFM_ModelReviewComponent : ScriptComponent
 {
 	protected IEntity m_Model;
+	protected IEntity m_Reference;
 	protected CameraBase m_Eye;
 	protected CameraBase m_Previous;
 
 	// Offsets are in world axes, relative to the stationary review entity.
 	string Show(string resourceName, vector offset, vector angles)
+	{
+		return PlaceMesh(resourceName, offset, angles, false);
+	}
+
+	// Optional scale and material check. The reference keeps its highest level.
+	string Reference(string resourceName, vector offset, vector angles)
+	{
+		return PlaceMesh(resourceName, offset, angles, true);
+	}
+
+	string HideReference()
+	{
+		if (m_Reference)
+		{
+			m_Reference.SetFixedLOD(-1);
+			delete m_Reference;
+		}
+
+		return "Reference removed";
+	}
+
+	protected string PlaceMesh(string resourceName, vector offset, vector angles, bool isReference)
 	{
 		if (!resourceName.StartsWith("{") || !resourceName.EndsWith(".xob"))
 			return "Expected a GUID-qualified .xob";
@@ -58,15 +83,25 @@ class RFM_ModelReviewComponent : ScriptComponent
 		model.SetObject(asset.GetResource().ToMeshObject(), "");
 		model.SetOrigin(GetOwner().GetOrigin() + offset);
 		model.SetAngles(angles);
-		model.SetFixedLOD(-1);
+		if (isReference)
+		{
+			HideReference();
+			m_Reference = model;
+			model.SetFixedLOD(0);
+		}
+		else
+		{
+			if (m_Model)
+				delete m_Model;
+			m_Model = model;
+			model.SetFixedLOD(-1);
+		}
+
 		model.Update();
-		if (m_Model)
-			delete m_Model;
-		m_Model = model;
 
 		vector low, high;
-		m_Model.GetBounds(low, high);
-		return string.Format("%1 at %2, bounds %3 to %4", resourceName, m_Model.GetOrigin(), low, high);
+		model.GetBounds(low, high);
+		return string.Format("%1 at %2, bounds %3 to %4", resourceName, model.GetOrigin(), low, high);
 	}
 
 	// Supply only levels confirmed on this import. This call requests a level.
@@ -178,6 +213,7 @@ class RFM_ModelReviewComponent : ScriptComponent
 		if (restoreExposure <= 0 && restoreExposure != -1)
 			return "Supply the known previous mode";
 
+		HideReference();
 		if (m_Model)
 		{
 			m_Model.SetFixedLOD(-1);

@@ -237,7 +237,6 @@ internal static partial class AddonCheck
             !(t.File.EndsWith(".c", StringComparison.OrdinalIgnoreCase) && labels.Any(l => l.StartsWith(t.Value, StringComparison.OrdinalIgnoreCase)))))
             problems.Add(new(label.File, label.Line, "text label not in the string table", "#" + label.Value));
 
-        var installed = corpus.Entries.Select(e => e.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var scripts = corpus.Scripts(ct);
         var game = new List<(Use Use, string Id, string Path)>();
         foreach (var link in links)
@@ -251,6 +250,10 @@ internal static partial class AddonCheck
         var unknown = instances.Where(i => !types.Contains(i.Value) && !scripts.Has(i.Value)).ToArray();
         // Installed files carry no meta data, so their GUIDs and native class names are confirmed by how other resources use them.
         var (used, classes) = Usage(corpus, game.Select(g => g.Id), unknown.Select(u => u.Value), ct);
+        // Only an unrecognized GUID without an authored path needs a catalogue membership test.
+        var installed = game.Where(g => !used.ContainsKey(Id(g.Id)) && !authored.ContainsKey(g.Path))
+            .Select(g => g.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (installed.Count > 0) installed.IntersectWith(corpus.Entries.Select(e => e.Path));
         foreach (var (link, id, path) in game)
         {
             used.TryGetValue(Id(id), out var paths);
@@ -279,14 +282,20 @@ internal static partial class AddonCheck
     private static (ConcurrentDictionary<ulong, ConcurrentDictionary<string, byte>> Guids, ConcurrentDictionary<string, byte> Classes) Usage(
         PakStore.Corpus corpus, IEnumerable<string> ids, IEnumerable<string> names, CancellationToken ct)
     {
-        var wantedIds = ids.Select(Id).ToHashSet(); var wantedNames = names.ToHashSet();
+        var wantedIds = ids.Select(Id).ToHashSet(); var wantedNames = names.ToHashSet(StringComparer.Ordinal);
+        var nameLookup = wantedNames.GetAlternateLookup<ReadOnlySpan<char>>();
         var longest = wantedNames.Select(n => n.Length).DefaultIfEmpty().Max();
         var guids = new ConcurrentDictionary<ulong, ConcurrentDictionary<string, byte>>();
         var classes = new ConcurrentDictionary<string, byte>();
         if (wantedIds.Count + wantedNames.Count == 0) return (guids, classes);
-        Parallel.ForEach(corpus.Texts.DistinctBy(t => t.Sha256), new ParallelOptions { MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount), CancellationToken = ct }, item =>
+        using var pool = new PakArchive.ScanBuffers();
+        // Partition an indexed list like text search. A shared enumerator hands adjacent
+        // large terrain files to every worker, starving ordinary reads behind the two large slots.
+        var documents = corpus.Texts.DistinctBy(t => t.Sha256).ToArray();
+        Parallel.ForEach(documents, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount), CancellationToken = ct }, item =>
         {
-            ReadOnlySpan<byte> text = corpus.Bytes(item);
+            using var lease = pool.Rent(item.Length, ct);
+            var text = corpus.Bytes(item, lease.Buffers);
             for (int at = 0, step; (step = text[at..].IndexOf("\"{"u8)) >= 0; at += 2)
             {
                 at += step;
@@ -303,7 +312,10 @@ internal static partial class AddonCheck
                 if (longest == 0) continue;
                 var before = text[Math.Max(0, at - longest - 2)..Math.Max(0, at - 1)];
                 var name = before[(before.LastIndexOfAny(" \n\t"u8) + 1)..];
-                if (name.Length > 0 && Encoding.UTF8.GetString(name) is var word && wantedNames.Contains(word)) classes.TryAdd(word, 0);
+                if (name.IsEmpty) continue;
+                var chars = lease.Buffers.Chars(name.Length);
+                int count = Encoding.UTF8.GetChars(name, chars);
+                if (nameLookup.TryGetValue(chars[..count], out var word)) classes.TryAdd(word, 0);
             }
         });
         return (guids, classes);

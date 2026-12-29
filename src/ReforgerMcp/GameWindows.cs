@@ -87,19 +87,31 @@ internal sealed class GameWindows(Configuration configuration, WorkbenchInstance
             }
             return true;
         }, 0);
+        // Keep both snapshots on the listener thread instead of allocating a PID array and set every 15 ms.
+        var ids = new int[8192];
         var known = new HashSet<int>();
+        var current = new HashSet<int>();
         var starting = new Dictionary<int, int>();
         var quiet = new HashSet<int>();
         var checks = 0;
+        var checking = false;
         TimerCallback prepare = (_, _, _, _) =>
         {
-            if (++checks % 64 == 0) consoles.Tick(); // About once a second.
-            var current = ProcessIds();
-            foreach (var id in current) if (!known.Contains(id) && IsGame(id)) starting[id] = 0; // Those already running, too.
-            known = current;
-            foreach (var (id, attempts) in starting.ToArray())
-                if (!current.Contains(id) || attempts > 300 || Prepare(id, quiet)) { starting.Remove(id); quiet.Remove(id); }
-                else starting[id] = attempts + 1;
+            if (checking) return; // A nested message loop must not reuse a snapshot in progress.
+            checking = true;
+            try
+            {
+                if (++checks % 64 == 0) consoles.Tick(); // About once a second.
+                if (!EnumProcesses(ids, ids.Length * sizeof(int), out var bytes)) return; // Keep the last good snapshot.
+                current.Clear();
+                foreach (var id in ids.AsSpan(0, bytes / sizeof(int)))
+                    if (current.Add(id) && !known.Contains(id) && IsGame(id)) starting[id] = 0;
+                (known, current) = (current, known);
+                foreach (var (id, attempts) in starting.ToArray())
+                    if (!known.Contains(id) || attempts > 300 || Prepare(id, quiet)) { starting.Remove(id); quiet.Remove(id); }
+                    else starting[id] = attempts + 1;
+            }
+            finally { checking = false; }
         };
         var timer = SetTimer(0, 0, ProcessCheckMilliseconds, prepare);
         var thread = GetCurrentThreadId();
@@ -110,12 +122,6 @@ internal sealed class GameWindows(Configuration configuration, WorkbenchInstance
         UnhookWinEvent(names);
         GC.KeepAlive(handler);
         GC.KeepAlive(prepare);
-    }
-
-    private static HashSet<int> ProcessIds()
-    {
-        var ids = new int[8192];
-        return EnumProcesses(ids, ids.Length * sizeof(int), out var bytes) ? [.. ids.AsSpan(0, bytes / sizeof(int))] : [];
     }
 
     private static bool IsGame(int id)

@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.IO.Compression;
+using System.Numerics;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
@@ -127,18 +129,74 @@ public static class PakArchive
         return Decode(entry, stored, ct);
     }
 
+    // Scratch belongs to one scan, never to a catalogue or a process-wide pool.
+    // Limit large reads to two at once, without blocking workers on ordinary files.
+    internal sealed class ScanBuffers : IDisposable
+    {
+        private readonly ConcurrentBag<ReadBuffers> ordinary = new();
+        private readonly BlockingCollection<ReadBuffers> large = new() { new(), new() };
+
+        internal Lease Rent(int length, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (length > 4 * 1024 * 1024) return new(this, large.Take(ct), true);
+            return new(this, ordinary.TryTake(out var ready) ? ready : new(), false);
+        }
+
+        internal readonly ref struct Lease(ScanBuffers pool, ReadBuffers buffers, bool oversized)
+        {
+            internal ReadBuffers Buffers { get; } = buffers;
+            public void Dispose()
+            {
+                if (oversized) pool.large.Add(Buffers);
+                else pool.ordinary.Add(Buffers);
+            }
+        }
+
+        public void Dispose()
+        {
+            // Empty thread-local work queues as soon as the scan's workers have joined.
+            ordinary.Clear();
+            large.Dispose();
+        }
+    }
+
+    // Every returned span is valid until the next use of these buffers.
+    internal sealed class ReadBuffers
+    {
+        internal const int BlockSize = 32 * 1024;
+        private char[]? chars;
+        private byte[] compressed = [], payload = [];
+        internal Span<char> Chars(int byteCount) => byteCount <= BlockSize ? chars ??= new char[BlockSize] : new char[byteCount];
+
+        private static byte[] Ensure(ref byte[] bytes, int length)
+        {
+            // CheckRange has already bounded both sizes by MaxPayload, a power of two.
+            if (bytes.Length < length)
+                bytes = GC.AllocateUninitializedArray<byte>((int)BitOperations.RoundUpToPowerOf2((uint)length));
+            return bytes;
+        }
+
+        internal byte[] Stored(PakEntry entry) => entry.Compression == 0
+            ? Ensure(ref payload, entry.StoredBytes) : Ensure(ref compressed, entry.StoredBytes);
+        internal byte[] Decoded(int length) => Ensure(ref payload, length);
+        internal ReadOnlySpan<byte> Read(SafeFileHandle file, PakEntry entry, CancellationToken ct) =>
+            ReadPositioned(file, entry, ct, this).AsSpan(0, entry.OriginalBytes);
+    }
+
     // Positioned read for parallel searches: a shared handle has no cursor to race on.
-    public static byte[] Read(SafeFileHandle file, PakEntry entry, CancellationToken ct)
+    public static byte[] Read(SafeFileHandle file, PakEntry entry, CancellationToken ct) => ReadPositioned(file, entry, ct, null);
+    private static byte[] ReadPositioned(SafeFileHandle file, PakEntry entry, CancellationToken ct, ReadBuffers? buffers)
     {
         CheckRange(entry, RandomAccess.GetLength(file), ct);
-        var stored = new byte[entry.StoredBytes];
-        for (int read = 0; read < stored.Length;)
+        var stored = buffers?.Stored(entry) ?? new byte[entry.StoredBytes];
+        for (int read = 0; read < entry.StoredBytes;)
         {
-            int n = RandomAccess.Read(file, stored.AsSpan(read), entry.Offset + read);
+            int n = RandomAccess.Read(file, stored.AsSpan(read, entry.StoredBytes - read), entry.Offset + read);
             if (n == 0) throw new EndOfStreamException("Truncated PAK payload: " + entry.Id);
             read += n;
         }
-        return Decode(entry, stored, ct);
+        return Decode(entry, stored, ct, buffers);
     }
 
     private static void CheckRange(PakEntry entry, long length, CancellationToken ct)
@@ -147,21 +205,21 @@ public static class PakArchive
         if (entry.StoredBytes is < 0 or > MaxPayload || entry.OriginalBytes is < 0 or > MaxPayload)
             throw new InvalidDataException($"Payload exceeds {MaxPayload} byte limit: {entry.Id}");
         if (entry.Compression is not (0 or 262)) throw new InvalidDataException("Unsupported PAK compression: " + entry.Compression);
-        if (entry.Offset < 0 || entry.Offset + entry.StoredBytes > length) throw new InvalidDataException("Invalid payload range.");
+        if (entry.Offset < 0 || entry.Offset > length - entry.StoredBytes) throw new InvalidDataException("Invalid payload range.");
     }
 
-    private static byte[] Decode(PakEntry entry, byte[] stored, CancellationToken ct)
+    private static byte[] Decode(PakEntry entry, byte[] stored, CancellationToken ct, ReadBuffers? buffers = null)
     {
         if (entry.Compression == 0)
         {
-            if (stored.Length != entry.OriginalBytes) throw new InvalidDataException("Uncompressed length mismatch.");
+            if (entry.StoredBytes != entry.OriginalBytes) throw new InvalidDataException("Uncompressed length mismatch.");
             return stored;
         }
-        if (stored.Length < 6) throw new InvalidDataException("Truncated zlib payload.");
-        using var input = new MemoryStream(stored, false);
+        if (entry.StoredBytes < 6) throw new InvalidDataException("Truncated zlib payload.");
+        using var input = new MemoryStream(stored, 0, entry.StoredBytes, false);
         using var zlib = new ZLibStream(input, CompressionMode.Decompress);
-        var decoded = new byte[entry.OriginalBytes];
-        zlib.ReadExactly(decoded);
+        var decoded = buffers?.Decoded(entry.OriginalBytes) ?? new byte[entry.OriginalBytes];
+        zlib.ReadExactly(decoded.AsSpan(0, entry.OriginalBytes));
         // Reaching the end also makes zlib compare its own Adler-32 checksum of the whole payload.
         if (zlib.ReadByte() != -1) throw new InvalidDataException("Decompressed length mismatch.");
         ct.ThrowIfCancellationRequested();
@@ -169,6 +227,12 @@ public static class PakArchive
     }
 
     public static string Text(byte[] bytes)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        return Text(bytes.AsSpan());
+    }
+
+    internal static string Text(ReadOnlySpan<byte> bytes)
     {
         var text = Utf8.GetString(bytes);
         if (text.Contains('\0')) throw new InvalidDataException("Binary data is not readable UTF-8 text.");

@@ -18,12 +18,45 @@ public sealed record PakSnapshot(int Format, string Revision, DateTimeOffset Pre
     public ProjectBinding? Project { get; init; }
     public ProjectAddon[] Addons { get; init; } = [];
     private Dictionary<string, PakEntry>? textEntries;
-    // Where each readable text is stored, by entry ID.
+    // Reuse the IDs already in TextFiles. Only keep the completed map, and retain
+    // Dictionary.Add's duplicate check even for a reordered manifest.
     internal Dictionary<string, PakEntry> TextEntries()
     {
         if (textEntries is not null) return textEntries;
-        var ids = TextFiles.Select(t => t.EntryId).ToHashSet();
-        return textEntries = Entries.Select(e => (e.Id, Entry: e)).Where(e => ids.Contains(e.Id)).ToDictionary(e => e.Id, e => e.Entry);
+        var ids = new HashSet<string>(TextFiles.Count, StringComparer.Ordinal);
+        foreach (var text in TextFiles) ids.Add(text.EntryId);
+        var lookup = ids.GetAlternateLookup<ReadOnlySpan<char>>();
+        var result = new Dictionary<string, PakEntry>(ids.Count, StringComparer.Ordinal);
+        Span<char> scratch = stackalloc char[512];
+        foreach (var entry in Entries)
+        {
+            var archive = entry.Storage == "loose" ? "@loose" : entry.Archive;
+            var length = entry.Source.Length + archive.Length + entry.Path.Length + 2;
+            if (length > scratch.Length) scratch = new char[length];
+            scratch.TryWrite($"{entry.Source}/{archive}/{entry.Path}", out int written);
+            if (lookup.TryGetValue(scratch[..written], out var id)) result.Add(id, entry);
+        }
+        return textEntries = result;
+    }
+
+    // Reads also accept non-text files and can run before the first text search.
+    internal PakEntry? FindEntry(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return null;
+        if (textEntries is not null && textEntries.TryGetValue(id, out var known)) return known;
+        PakEntry? match = null;
+        foreach (var entry in Entries)
+        {
+            var archive = entry.Storage == "loose" ? "@loose" : entry.Archive;
+            int first = entry.Source.Length, second = first + archive.Length + 1;
+            if (id.Length != second + 1 + entry.Path.Length || id[first] != '/' || id[second] != '/' ||
+                !id.StartsWith(entry.Source, StringComparison.Ordinal) ||
+                !id.AsSpan(first + 1, archive.Length).SequenceEqual(archive) ||
+                !id.EndsWith(entry.Path, StringComparison.Ordinal)) continue;
+            if (match is not null) throw new InvalidOperationException("Sequence contains more than one matching element");
+            match = entry;
+        }
+        return match;
     }
 }
 public sealed record LooseIdentity(string Source, string Path, long Length, long LastWriteUtcTicks, string Sha256);
@@ -40,9 +73,23 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
     internal Action? ScanReadForTesting { get; set; }
     private PakSnapshot? cached;
     // Entries of one revision whose text matched its hash. Freshness checks cover every later change.
-    private string? verifiedRevision;
     private ConcurrentDictionary<string, byte> verifiedTexts = new();
     private PakPointer? cachedPointer;
+    private ScriptIndex? scripts;
+    private ILookup<string, PakText>? paths;
+    private Dictionary<string, int>? archiveScripts;
+
+    // Called under the PAK gate. Retire all references to the old revision together,
+    // even if the next client uses only status or metadata searches.
+    private void SetCatalogue(PakSnapshot? snapshot, PakPointer? pointer)
+    {
+        cached = snapshot;
+        cachedPointer = pointer;
+        scripts = null;
+        paths = null;
+        archiveScripts = null;
+        verifiedTexts = new();
+    }
     // Resource source formats, not compiled textures, models, audio or terrain tiles.
     private static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -56,7 +103,7 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
     private const string ManifestName = "manifest.json.gz";
     private static readonly JsonSerializerOptions OldManifestJson = new(Configuration.Json) { UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Skip };
     private static readonly JsonSerializerOptions ManifestJson = new(Configuration.Json) { WriteIndented = false, IgnoreReadOnlyProperties = true };
-    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    private static string Hash(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
     private static string HashFile(string path)
     {
         using var file = Open(path);
@@ -65,6 +112,7 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
     private static FileStream Open(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
     internal static void NoLinks(string path, HashSet<string>? checkedPaths = null)
     {
+        if (checkedPaths?.Count >= 8192) checkedPaths.Clear();
         for (var item = new DirectoryInfo(Path.GetFullPath(path)); item is not null; item = item.Parent)
         {
             if (checkedPaths?.Contains(item.FullName) == true) break;
@@ -106,7 +154,8 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
         finally { gate.Release(); }
     }
     private List<(string Source, string Name, string FullPath)> Files(CancellationToken ct = default,
-        Dictionary<string, string>? roots = null, bool loose = false, bool isolateRoots = false)
+        Dictionary<string, string>? roots = null, bool loose = false, bool isolateRoots = false,
+        HashSet<string>? checkedPaths = null)
     {
         var files = new List<(string Source, string Name, string FullPath)>();
         roots ??= config.PakDirectories;
@@ -120,7 +169,7 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
             while (pending.TryPop(out var folder))
             {
                 ct.ThrowIfCancellationRequested();
-                NoLinks(folder.Path);
+                NoLinks(folder.Path, checkedPaths);
                 if (folder.Depth > 64) throw new InvalidDataException("PAK source directory depth exceeds 64.");
                 foreach (var path in Directory.EnumerateFiles(folder.Path))
                     if (Path.GetExtension(path).Equals(".pak", StringComparison.OrdinalIgnoreCase) != loose) paths.Add(path);
@@ -132,7 +181,7 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
             foreach (var path in paths)
             {
                 ct.ThrowIfCancellationRequested();
-                NoLinks(path);
+                NoLinks(path, checkedPaths);
                 var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
                 PakArchive.ValidatePath(relative);
                 files.Add((source, relative, path));
@@ -147,7 +196,10 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
         else if (!snapshot.Roots.OrderBy(p => p.Key).SequenceEqual(config.PakDirectories.OrderBy(p => p.Key)) ||
             !snapshot.LooseRoots.OrderBy(p => p.Key).SequenceEqual(config.UnpackedDirectories.OrderBy(p => p.Key)))
             throw new InvalidOperationException("PAK configuration changed; run pak_prepare.");
-        var files = Files(ct, snapshot.Roots, isolateRoots: snapshot.Project is not null);
+        // Check shared ancestor directories once per freshness pass. Preparation, file opens
+        // and each subsequent request still perform their own independent link checks.
+        var files = Files(ct, snapshot.Roots, isolateRoots: snapshot.Project is not null,
+            checkedPaths: new(StringComparer.Ordinal));
         if (files.Count != snapshot.Archives.Count) throw new InvalidOperationException("PAK catalogue stale: archive set changed; run pak_prepare.");
         for (int i = 0; i < files.Count; i++)
         {
@@ -177,17 +229,18 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
         if (!File.Exists(path) && File.Exists(Path.Combine(RevisionDirectory(pointer.Revision), "manifest.json")))
             throw new InvalidDataException("Content catalogue upgrade required; run pak_prepare.");
         NoLinks(path);
-        if (cached is null || cachedPointer != pointer)
+        var snapshot = cached;
+        if (snapshot is null || cachedPointer != pointer)
         {
             if (HashFile(path) != pointer.ManifestSha256) throw new InvalidDataException("PAK manifest damaged; run pak_prepare.");
             using var file = Open(path);
             using var json = new GZipStream(file, CompressionMode.Decompress);
-            cached = JsonSerializer.Deserialize<PakSnapshot>(json, ManifestJson) ?? throw new InvalidDataException("Invalid PAK manifest.");
-            if (cached.Format != 5 || cached.TextFiles is null || cached.Revision != pointer.Revision) throw new InvalidDataException("Content catalogue upgrade required; run pak_prepare.");
-            cachedPointer = pointer;
+            snapshot = ManifestStrings.ReadSnapshot(json, ManifestJson, ct);
+            if (snapshot.Format != 5 || snapshot.TextFiles is null || snapshot.Revision != pointer.Revision) throw new InvalidDataException("Content catalogue upgrade required; run pak_prepare.");
+            SetCatalogue(snapshot, pointer);
         }
-        if (revision is not null && revision != cached.Revision) throw new InvalidOperationException("PAK revision changed; restart the search.");
-        return cached;
+        if (revision is not null && revision != snapshot.Revision) throw new InvalidOperationException("PAK revision changed; restart the search.");
+        return snapshot;
     }
     // One freshness check after the read covers every change up to that point. A stale catalogue
     // takes precedence over whatever error it caused, such as an entry that no longer exists.
@@ -207,19 +260,28 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
         private readonly PakSnapshot snapshot;
         private readonly Dictionary<string, PakEntry> entries;
         private readonly ConcurrentDictionary<string, byte> verified;
-        private readonly ConcurrentDictionary<string, Lazy<SafeFileHandle>> files = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<(string Source, string Archive), Lazy<SafeFileHandle>> files = new();
         public TextSource(PakStore store, PakSnapshot snapshot)
         {
             this.snapshot = snapshot;
             entries = snapshot.TextEntries();
-            if (store.verifiedRevision != snapshot.Revision) { store.verifiedRevision = snapshot.Revision; store.verifiedTexts = new(); }
             verified = store.verifiedTexts;
         }
-        public byte[] Read(PakText text, CancellationToken ct)
+        public ReadOnlySpan<byte> Read(PakText text, CancellationToken ct, PakArchive.ReadBuffers? buffers = null)
         {
             var entry = entries[text.EntryId];
-            var bytes = entry.Storage == "loose" ? ReadLoose(Output(snapshot.LooseRoots[entry.Source], entry.Path))
-                : PakArchive.Read(Handle(Path.Combine(snapshot.Roots[entry.Source], entry.Archive)), entry, ct);
+            ReadOnlySpan<byte> bytes;
+            if (entry.Storage == "loose") bytes = ReadLoose(Output(snapshot.LooseRoots[entry.Source], entry.Path));
+            else
+            {
+                var handle = files.GetOrAdd((entry.Source, entry.Archive), static (key, roots) => new(() =>
+                {
+                    var path = Path.Combine(roots[key.Source], key.Archive);
+                    NoLinks(path);
+                    return File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.RandomAccess);
+                }), snapshot.Roots).Value;
+                bytes = buffers is null ? PakArchive.Read(handle, entry, ct) : buffers.Read(handle, entry, ct);
+            }
             if (!verified.ContainsKey(text.EntryId))
             {
                 if (Hash(bytes) != text.Sha256) throw new InvalidDataException("Source text changed; run pak_prepare: " + text.EntryId);
@@ -227,11 +289,6 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
             }
             return bytes;
         }
-        private SafeFileHandle Handle(string path) => files.GetOrAdd(path, p => new(() =>
-        {
-            NoLinks(p);
-            return File.OpenHandle(p, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.RandomAccess);
-        })).Value;
         public void Dispose() { foreach (var file in files.Values) if (file.IsValueCreated) file.Value.Dispose(); }
     }
     // Offline analysis over one catalogue revision, built on the same verified text as the searches.
@@ -243,8 +300,8 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
         public IEnumerable<PakText> Texts => snapshot.TextFiles.Where(t => t.TextError is null);
         public ILookup<string, PakText> Paths => store.paths ??= Texts.ToLookup(t => t.EntryId[PathStart(t.EntryId)..], StringComparer.OrdinalIgnoreCase);
         public void Source(string? source) => ValidateSource(snapshot, source);
-        public string Text(PakText text) => PakArchive.Text(Bytes(text));
-        public byte[] Bytes(PakText text) => content.Read(text, ct);
+        public string Text(PakText text) => PakArchive.Text(content.Read(text, ct));
+        public ReadOnlySpan<byte> Bytes(PakText text, PakArchive.ReadBuffers buffers) => content.Read(text, ct, buffers);
         // Only scripts in their proper place count, not reference copies packed elsewhere in a mod.
         // Archives with more scripts are closer to the original game data than mods that copy parts of it.
         public int Rank(string entryId) => ArchiveScripts.GetValueOrDefault(entryId[..PathStart(entryId)]);
@@ -271,14 +328,8 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
             }
         }
     }
-    private ScriptIndex? scripts;
-    private ILookup<string, PakText>? paths;
-    private Dictionary<string, int>? archiveScripts;
-    private string? analyzed;
-
     internal Task<T> Analyze<T>(string? revision, CancellationToken ct, Func<Corpus, T> action) => Run(() => Task.Run(() => Checked(revision, ct, s =>
     {
-        if (analyzed != s.Revision) { scripts = null; paths = null; archiveScripts = null; analyzed = s.Revision; }
         using var content = new TextSource(this, s);
         return action(new(this, s, content, ct));
     }), ct), ct);
@@ -418,7 +469,7 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
         NoLinks(Current);
         var previous = Previous(ct);
         if (File.Exists(Current)) File.Delete(Current);
-        cached = null; cachedPointer = null;
+        SetCatalogue(null, null);
         var files = Files(ct, roots, isolateRoots: binding is not null);
         var loose = Files(ct, looseRoots, true, binding is not null);
         Directory.CreateDirectory(Store);
@@ -503,7 +554,7 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
             await Save(temp, pointer, ct);
             ct.ThrowIfCancellationRequested();
             File.Move(temp, Current, true);
-            cached = snapshot; cachedPointer = pointer;
+            SetCatalogue(snapshot, pointer);
             RemoveCatalogues(revision);
             return Summary(snapshot, directory, reusedArchives);
         }
@@ -511,7 +562,7 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
         {
             // No old revision is silently restored after a failed explicit refresh.
             if (File.Exists(Current)) File.Delete(Current);
-            cached = null; cachedPointer = null;
+            SetCatalogue(null, null);
             RemoveCatalogue(directory);
             throw;
         }
@@ -525,7 +576,12 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
     internal static string[] Terms(string query) => query.Length <= 500
         ? query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
         : throw new ArgumentException("Query exceeds 500 characters.");
-    private static bool Match(string value, string[] terms) => terms.All(t => value.Contains(t, StringComparison.OrdinalIgnoreCase));
+    private static bool Match(string value, string[] terms)
+    {
+        foreach (var term in terms)
+            if (!value.Contains(term, StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
+    }
     private static void ValidateSource(PakSnapshot s, string? source)
     {
         if (source is not null && !s.Roots.ContainsKey(source) && !s.LooseRoots.ContainsKey(source))
@@ -544,15 +600,35 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
         if (!Kinds.TryGetValue(kind, out var extensions)) throw new ArgumentException("Unknown kind: " + string.Join(", ", Kinds.Keys));
         var terms = Terms(query);
         ValidateSource(s, source);
-        var hits = s.Entries.Where(e => (source is null || e.Source == source) && Match(e.Path, terms) &&
-            (extensions.Length == 0 || extensions.Contains(e.Extension)) &&
-            (extension is null || e.Extension.Equals("." + extension.TrimStart('.'), StringComparison.OrdinalIgnoreCase))).ToArray();
-        var items = hits.Skip(offset).Take(limit).ToArray();
-        return Task.FromResult<object>(new { revision = s.Revision, total = hits.Length, offset,
-            nextOffset = offset + items.Length < hits.Length ? (int?)(offset + items.Length) : null, items });
+        var wanted = extension is null ? null : "." + extension.TrimStart('.');
+        var items = new List<PakEntry>(limit);
+        int total = 0;
+        foreach (var entry in s.Entries)
+        {
+            if ((source is not null && entry.Source != source) || !Match(entry.Path, terms)) continue;
+            if (extensions.Length != 0 || wanted is not null)
+            {
+                var ext = Path.GetExtension(entry.Path.AsSpan());
+                // Preserve the manifest's invariant lowercasing for Unicode extensions.
+                if (!Ascii.IsValid(ext)) ext = entry.Extension.AsSpan();
+                if ((extensions.Length > 0 && !MatchesKind(ext, extensions)) ||
+                    (wanted is not null && !ext.Equals(wanted, StringComparison.OrdinalIgnoreCase))) continue;
+            }
+            if (total >= offset && items.Count < limit) items.Add(entry);
+            total++;
+        }
+        return Task.FromResult<object>(new { revision = s.Revision, total, offset,
+            nextOffset = offset + items.Count < total ? (int?)(offset + items.Count) : null, items });
+
+        static bool MatchesKind(ReadOnlySpan<char> ext, string[] kinds)
+        {
+            foreach (string kind in kinds)
+                if (ext.Equals(kind, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
     }), ct);
 
-    private PakEntry Entry(PakSnapshot snapshot, string id) => snapshot.Entries.SingleOrDefault(e => e.Id == id)
+    private PakEntry Entry(PakSnapshot snapshot, string id) => snapshot.FindEntry(id)
         ?? throw new ArgumentException("Unknown entryId. Use an exact ID returned by pak_search.");
     private byte[] Read(PakSnapshot snapshot, PakEntry entry, CancellationToken ct)
     {
@@ -575,25 +651,37 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
         var bytes = new byte[(int)file.Length]; file.ReadExactly(bytes); return bytes;
     }
     private sealed record TextLine(int Line, string Text, bool Truncated);
-    private sealed record TextDocument(PakEntry Entry, string Sha256, string[] Lines);
     private sealed record TextPage(PakEntry Entry, string Sha256, int Total, int Offset, TextLine[] Lines);
 
-    private TextDocument ReadDocument(PakSnapshot snapshot, string entryId, CancellationToken ct)
+    // Count the whole file for paging but materialize only the requested windows,
+    // even when several windows in a batch refer to the same large resource.
+    private TextPage[] ReadPages(PakSnapshot snapshot, PakReadRequest[] requests, PakArchive.ReadBuffers buffers, CancellationToken ct)
     {
-        var entry = Entry(snapshot, entryId);
+        var entry = Entry(snapshot, requests[0].EntryId);
         var bytes = Read(snapshot, entry, ct);
-        return new(entry, Hash(bytes), PakArchive.Text(bytes).Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'));
+        // Keep decoder errors relative to the original file even for non-catalogued binary entries.
+        if (bytes.Length > PakArchive.ReadBuffers.BlockSize) PakArchive.Utf8.GetCharCount(bytes);
+        var lines = new PakTextLines(bytes, buffers, ct);
+        var pages = requests.Select(r => new List<TextLine>(r.Limit)).ToArray();
+        int total = 0;
+        while (lines.MoveNext())
+        {
+            for (int i = 0; i < requests.Length; i++)
+            {
+                if (total < requests[i].Offset || pages[i].Count == requests[i].Limit) continue;
+                var line = lines.Current;
+                pages[i].Add(new(total + 1, line[..Math.Min(line.Length, 2000)].ToString(), line.Length > 2000));
+            }
+            total++;
+        }
+        var hash = Hash(bytes);
+        return requests.Select((r, i) => new TextPage(entry, hash, total, r.Offset, pages[i].ToArray())).ToArray();
     }
-
-    private static TextPage ReadPage(TextDocument document, int offset, int limit) => new(
-        document.Entry, document.Sha256, document.Lines.Length, offset,
-        document.Lines.Skip(offset).Take(limit).Select((line, i) =>
-            new TextLine(offset + i + 1, line[..Math.Min(line.Length, 2000)], line.Length > 2000)).ToArray());
 
     public Task<object> ReadText(string entryId, int offset, int limit, string? revision, CancellationToken ct) => Run(() => Checked(revision, ct, s =>
     {
         Page(offset, limit);
-        var page = ReadPage(ReadDocument(s, entryId, ct), offset, limit);
+        var page = ReadPages(s, [new(entryId, offset, limit)], new(), ct)[0];
         return Task.FromResult<object>(new { revision = s.Revision, entry = page.Entry, sha256 = page.Sha256,
             evidence = page.Entry.Extension == ".c" ? "Existing Enforce source; proto external declarations do not contain native bodies." : "Archive text; no resource conversion.",
             total = page.Total, offset, nextOffset = offset + page.Lines.Length < page.Total ? (int?)(offset + page.Lines.Length) : null, lines = page.Lines });
@@ -607,13 +695,15 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
         if (reads.Sum(r => r.Limit) > 200) throw new ArgumentException("Batch requested limits must total at most 200 lines.");
         var pages = new TextPage?[reads.Length];
         var errors = new string?[reads.Length];
+        var buffers = new PakArchive.ReadBuffers();
         foreach (var group in reads.Select((request, index) => (request, index)).GroupBy(r => r.request.EntryId))
         {
             ct.ThrowIfCancellationRequested();
             try
             {
-                var document = ReadDocument(s, group.Key, ct);
-                foreach (var (request, index) in group) pages[index] = ReadPage(document, request.Offset, request.Limit);
+                var windows = ReadPages(s, group.Select(r => r.request).ToArray(), buffers, ct);
+                int window = 0;
+                foreach (var (_, index) in group) pages[index] = windows[window++];
             }
             catch (Exception ex) when (ex is ArgumentException or DecoderFallbackException or InvalidDataException or IOException)
             {
@@ -682,26 +772,27 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
         var totals = new int[queries.Length];
         int searched = 0, excluded = 0;
         using var content = new TextSource(this, s);
+        var prefix = source is null ? null : source + "/";
         var selected = s.TextFiles.Where(e =>
-            (source is null || e.EntryId.StartsWith(source + "/", StringComparison.Ordinal)) && Match(e.EntryId, paths)).ToArray();
+            (prefix is null || e.EntryId.StartsWith(prefix, StringComparison.Ordinal)) && Match(e.EntryId, paths)).ToArray();
         var excludedExamples = selected.Where(d => d.TextError is not null).Take(5)
             .Select(d => (object)new { d.EntryId, d.TextError }).ToList();
         excluded = selected.Count(d => d.TextError is not null);
         var documents = selected.Where(d => d.TextError is null).ToArray();
         searched = documents.Length;
-        var groups = documents.GroupBy(d => d.Sha256).ToArray();
-        var indexes = groups.Select((g, i) => (g.Key, Index: i)).ToDictionary(x => x.Key, x => x.Index);
-        var counts = new int[groups.Length][];
-        // Large UTF-8 documents also allocate decoded/normalized text. Keep their peak
-        // overlap bounded while all eight workers remain available for ordinary files.
-        using var largeDocuments = new SemaphoreSlim(2);
+        var unique = new List<PakText>();
+        var indexes = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var document in documents)
+            if (indexes.TryAdd(document.Sha256, unique.Count)) unique.Add(document);
+        var counts = new int[unique.Count * queries.Length];
+        using var pool = new PakArchive.ScanBuffers();
         // Archive handles are read-only and shared; positioned reads never share a cursor.
         // Workers retain counts only. Preview text is collected later in catalogue order.
         try
         {
-            Parallel.For(0, groups.Length, new ParallelOptions
+            Parallel.For(0, unique.Count, new ParallelOptions
             { MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount), CancellationToken = ct },
-                i => counts[i] = ScanDocument(groups[i].First(), null, null));
+                i => ScanDocument(unique[i], counts.AsSpan(i * queries.Length, queries.Length), default, default));
         }
         catch (AggregateException ex)
         {
@@ -711,41 +802,38 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
             throw;
         }
         // Merge in original catalogue order, independent of worker completion order.
+        Span<int> skips = stackalloc int[queries.Length];
+        Span<int> takes = stackalloc int[queries.Length];
+        Span<int> preview = stackalloc int[queries.Length];
         foreach (var document in documents)
         {
             ct.ThrowIfCancellationRequested();
-            var local = counts[indexes[document.Sha256]];
-            var skips = new int[queries.Length];
-            var takes = new int[queries.Length];
+            var local = counts.AsSpan(indexes[document.Sha256] * queries.Length, queries.Length);
+            bool needPreview = false;
             for (int q = 0; q < queries.Length; q++)
             {
                 skips[q] = Math.Max(0, offset - totals[q]);
                 takes[q] = local[q] > skips[q] ? limit - items[q].Count : 0;
+                needPreview |= takes[q] > 0;
+                totals[q] += local[q];
             }
-            if (takes.Any(t => t > 0)) ScanDocument(document, skips, takes);
-            for (int q = 0; q < queries.Length; q++) totals[q] += local[q];
-        }
-
-        int[] ScanDocument(PakText document, int[]? skips, int[]? takes)
-        {
-            bool large = document.Length > 4 * 1024 * 1024;
-            if (large) largeDocuments.Wait(ct);
-            try { return ScanDocumentCore(document, skips, takes); }
-            finally { if (large) largeDocuments.Release(); }
-        }
-
-        int[] ScanDocumentCore(PakText document, int[]? skips, int[]? takes)
-        {
-            ct.ThrowIfCancellationRequested();
-            var bytes = content.Read(document, ct);
-            ScanReadForTesting?.Invoke();
-            var text = PakArchive.Text(bytes).Replace("\r\n", "\n").Replace('\r', '\n');
-            var found = new int[queries.Length];
-            if (!text.AsSpan().ContainsAny(candidates)) return found;
-            int lineNumber = 0;
-            foreach (var range in text.AsSpan().Split('\n'))
+            if (needPreview)
             {
-                var line = text.AsSpan()[range];
+                preview.Clear();
+                ScanDocument(document, preview, skips, takes);
+            }
+        }
+
+        void ScanDocument(PakText document, Span<int> found, ReadOnlySpan<int> skip, Span<int> take)
+        {
+            using var lease = pool.Rent(document.Length, ct);
+            var bytes = content.Read(document, ct, lease.Buffers);
+            ScanReadForTesting?.Invoke();
+            var lines = new PakTextLines(bytes, lease.Buffers, ct);
+            int lineNumber = 0;
+            while (lines.MoveNext(take.IsEmpty ? candidates : null))
+            {
+                var line = lines.Current;
                 lineNumber++;
                 if ((lineNumber & 255) == 0) ct.ThrowIfCancellationRequested();
                 if (!line.ContainsAny(candidates)) continue;
@@ -755,17 +843,16 @@ public sealed class PakStore(Configuration config, ProjectContext? projects = nu
                     foreach (var term in terms[q])
                         if (!line.Contains(term, StringComparison.OrdinalIgnoreCase)) { match = false; break; }
                     if (!match) continue;
-                    if (skips is not null && takes is not null && found[q] >= skips[q] && takes[q] > 0)
+                    if (!take.IsEmpty && found[q] >= skip[q] && take[q] > 0)
                     {
                         int max = batch ? 180 : 2000;
                         items[q].Add(new(document.EntryId, lineNumber,
                             line[..Math.Min(line.Length, max)].ToString(), line.Length > max, document.Sha256));
-                        takes[q]--;
+                        take[q]--;
                     }
                     found[q]++;
                 }
             }
-            return found;
         }
         if (!batch)
             return Task.FromResult<object>(new { revision = s.Revision, total = totals[0], offset,

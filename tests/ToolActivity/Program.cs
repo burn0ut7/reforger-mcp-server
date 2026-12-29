@@ -222,6 +222,9 @@ var capFile = Directory.GetFiles(capped).Single();
 text = ReadLog(capFile);
 Check(new FileInfo(capFile).Length <= ToolActivityLog.MaxBytes && text.Contains("calls=4000 completed=4000"), "byte cap with complete summary");
 Check(!text.Contains("omitted_detail_lines=0 "), "overflow details counted");
+Check(text.Contains(" peak_working_set_bytes=") && text.Contains(" peak_commit_bytes=") &&
+    text.Contains(" observed_heap_bytes=") && text.Contains(" last_gc_commit_bytes="),
+    "memory high-water marks remain in the capped activity summary");
 Check(text.Contains("\"Invoked\":4000") && text.Contains("\"CompileMs\":8000"), "runtime totals continue after detail cap");
 Check(text.Contains("\"TextBytes\":24000") && text.Contains("\"Responses\":4000"), "response sizes continue after detail cap");
 using (var timing = JsonDocument.Parse(text.Split("timing_per_tool=").Last().Split(" runtime_per_method=")[0]))
@@ -233,6 +236,9 @@ var blocked = Path.Combine(root, "blocked");
 File.WriteAllText(blocked, "not a directory");
 using (var broken = new ToolActivityLog(blocked, "stdio"))
     Check(ReferenceEquals(await broken.Invoke(Request(), (_, _) => ValueTask.FromResult(failure), default), failure), "filesystem failure does not break execution");
+
+// Run only the in-process suite when the shared production host must remain active.
+if (args is ["--in-process"]) return;
 
 // Real production process: no Workbench or game configuration, isolated data owner.
 var assembly = typeof(ToolActivityLog).Assembly.Location;

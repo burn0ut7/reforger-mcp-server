@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ReforgerMcp;
@@ -8,6 +9,49 @@ var game = Path.Combine(root, "game"); var mod = Path.Combine(root, "mods", "MyM
 void Write(string folder, string path, string text)
 { var full = Path.Combine(folder, path); Directory.CreateDirectory(Path.GetDirectoryName(full)!); File.WriteAllText(full, text); }
 void Check(bool value, string name) { if (!value) throw new Exception(name); Console.WriteLine("PASS " + name); }
+
+void CheckScanBuffers()
+{
+    Directory.CreateDirectory(root);
+    var path = Path.Combine(root, "payloads.dat");
+    var raw = new byte[130_007];
+    new Random(9).NextBytes(raw);
+    using var packed = new MemoryStream();
+    using (var zlib = new ZLibStream(packed, CompressionLevel.Fastest, true)) zlib.Write(raw);
+    var payload = packed.ToArray();
+    var broken = payload.ToArray();
+    broken[^1] ^= 1;
+    File.WriteAllBytes(path, [.. payload, .. "abc"u8, .. broken]);
+    using var file = File.OpenHandle(path);
+    var zipped = new PakEntry("game", "test.pak", "large.et", 0, payload.Length, raw.Length, 262);
+    var plain = new PakEntry("game", "test.pak", "small.et", payload.Length, 3, 3, 0);
+    using var pool = new PakArchive.ScanBuffers();
+    using var first = pool.Rent(raw.Length, default);
+    using var second = pool.Rent(raw.Length, default);
+    var read = first.Buffers.Read(file, zipped, default);
+    Check(second.Buffers.Read(file, plain, default).SequenceEqual("abc"u8) && read.SequenceEqual(raw),
+        "simultaneous scan leases have independent payloads");
+    Check(first.Buffers.Read(file, plain, default).SequenceEqual("abc"u8) &&
+        first.Buffers.Read(file, plain with { StoredBytes = 0, OriginalBytes = 0 }, default).IsEmpty,
+        "shorter raw reads never expose a previous payload's tail");
+    foreach (var bad in new[] { plain with { OriginalBytes = 2 }, plain with { Offset = long.MaxValue },
+        zipped with { OriginalBytes = raw.Length - 1 }, zipped with { StoredBytes = 5 },
+        zipped with { StoredBytes = 16 }, zipped with { Offset = payload.Length + 3 } })
+    {
+        try { first.Buffers.Read(file, bad, default); throw new Exception("Invalid payload accepted"); }
+        catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException) { }
+    }
+    Check(first.Buffers.Read(file, zipped, default).SequenceEqual(raw), "length and checksum failures preserve the next scan");
+    const int big = 5 << 20;
+    using var left = pool.Rent(big, default);
+    using var right = pool.Rent(big, default);
+    using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+    try { using var third = pool.Rent(big, cancel.Token); throw new Exception("Large read gate exceeded"); }
+    catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+    using var small = pool.Rent(3, default);
+    Check(small.Buffers.Read(file, plain, default).SequenceEqual("abc"u8), "large read waits are cancellable and independent of ordinary reads");
+}
+CheckScanBuffers();
 
 var types = ScriptParser.Parse("""
 /*! Base doc */
@@ -147,6 +191,11 @@ foreach (var expected in new[] { "unconfirmed GUID", "unknown class", "resource 
     "text label not in the string table", "GUID already used by another file", "malformed blocks" })
     Check(found.Count(f => f.StartsWith(expected, StringComparison.Ordinal)) == 1, "addon check reports: " + expected);
 Check(found.Length == 8, "addon check reports nothing else: " + string.Join("; ", found));
+Write(mod, "Prefabs/MixedCase.et", "GenericEntity {\n A \"{DDDDDDDDDDDDDD05}assets/A.XOB\"\n}\n");
+Check(Node(await tools.Check(mod))["problems"]!.AsArray().Any(p =>
+    p!["problem"]!.GetValue<string>().StartsWith("unconfirmed GUID", StringComparison.Ordinal) &&
+    p["value"]!.GetValue<string>() == "{DDDDDDDDDDDDDD05}assets/A.XOB"),
+    "unconfirmed GUID distinguishes an installed binary path regardless of case");
 Check(await Rejected(() => tools.Check(Path.Combine(root, "mods"))) && await Rejected(() => tools.Check("MyMod")), "folder without a project and relative paths are rejected");
 
 var inspection = ToolOutput.Dialogs(new { state = "observed", processId = 1, scope = "x", disabledEditors = 1, expiresAt = "t", windows = new object[] {

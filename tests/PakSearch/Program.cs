@@ -46,6 +46,40 @@ async Task Reject(Func<Task<object>> action, string name)
     { Console.WriteLine("PASS " + name); return; }
     throw new Exception("Expected rejection: " + name);
 }
+
+// Manifest strings share storage only within one read, irrespective of JSON escapes.
+{
+    var longPath = new string('界', 520) + "/Földér/Ladder.et";
+    var first = new PakEntry("game", "nested/a.pak", longPath, 1, 2, 2, 0);
+    var second = first with { Archive = "nested/b.pak" };
+    var third = first with { Path = "Image.edds" };
+    var localEntry = first with { Archive = "", Storage = "loose", Path = "Földér/Ladder.et" };
+    var original = new PakSnapshot(5, Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow, new() { ["game"] = packed },
+        [], [first, second, third, localEntry], [new(localEntry.Id, "same", 2, null), new(second.Id, "same", 2, null), new(first.Id, "same", 2, null)]);
+    var options = new JsonSerializerOptions(Configuration.Json) { IgnoreReadOnlyProperties = true };
+    var serialized = JsonSerializer.SerializeToUtf8Bytes(original, options);
+    PakSnapshot LoadFixture() => ManifestStrings.ReadSnapshot(new MemoryStream(serialized), options, default);
+    var snapshot = LoadFixture();
+    Check(JsonElement.DeepEquals(Json(snapshot), Json(original)) &&
+        ReferenceEquals(snapshot.Entries[0].Path, snapshot.Entries[1].Path) &&
+        ReferenceEquals(snapshot.Entries[0].Archive, snapshot.Entries[2].Archive) &&
+        ReferenceEquals(snapshot.Entries[0].Source, snapshot.Entries[3].Source) &&
+        ReferenceEquals(snapshot.TextFiles[0].Sha256, snapshot.TextFiles[2].Sha256) &&
+        !ReferenceEquals(snapshot.Entries[0].Path, LoadFixture().Entries[0].Path),
+        "manifest reload shares identical values within the snapshot and preserves serialized metadata");
+    bool ExactLookup() => original.Entries.All(e => snapshot.FindEntry(e.Id) == e) &&
+        snapshot.FindEntry("game/nested/a.pak/image.edds") is null &&
+        snapshot.FindEntry("game/@LOOSE/Földér/Ladder.et") is null &&
+        snapshot.FindEntry(first.Id.Replace("game/", "game-")) is null &&
+        snapshot.FindEntry("game/nested/a.pak-Image.edds") is null;
+    Check(ExactLookup(), "cold reads match only exact packed, nested, loose and non-text IDs");
+    var index = snapshot.TextEntries();
+    Check(ExactLookup() && index.Count == 3 && index.Keys.All(id => snapshot.TextFiles.Any(t => ReferenceEquals(t.EntryId, id))),
+        "text lookup reuses manifest IDs, tolerates reordered records and keeps non-text reads");
+    var duplicate = original with { Entries = [first, first] };
+    await Reject(() => Task.FromResult<object>(duplicate.FindEntry(first.Id)!), "ambiguous exact read is rejected");
+    await Reject(() => Task.FromResult<object>(duplicate.TextEntries()), "ambiguous indexed read is rejected");
+}
 using var workbench = new Workbench(config);
 var readiness = new WorkbenchTools(workbench, store);
 var combined = Json(await readiness.Status());
@@ -289,6 +323,60 @@ Check(empty.GetProperty("files").GetArrayLength() == 0 && empty.GetProperty("tot
 Check(!result.TryGetProperty("items", out _) && result.GetProperty("files").EnumerateArray().All(file =>
     file.GetProperty("matches").EnumerateArray().All(hit => !hit.TryGetProperty("entryId", out _) && !hit.TryGetProperty("sha256", out _))),
     "response has one authoritative grouped representation");
+// Compare block decoding against the original line contract, especially around UTF-8,
+// CRLF and very long lines. These fixtures are independent of the active catalogue.
+var boundaryRoot = Path.Combine(root, "boundaries");
+var boundaryInput = Directory.CreateDirectory(Path.Combine(boundaryRoot, "input")).FullName;
+var boundaryText = "\uFEFF\uFEFFα\r\n" + new string('a', 32760) + "🧭\r\n\r\n" +
+    new string('界', 36000) + " Needle\rHello\u2028Needle\u0085suffix\n\uFEFFneedle\r\n\n";
+var badText = Encoding.UTF8.GetBytes(new string('b', 37000) + "\n\0bad").Concat(new byte[] { 0xff }).ToArray();
+WritePak(Path.Combine(boundaryInput, "edge.pak"), new()
+{
+    ["empty.txt"] = [], ["edge.txt"] = Encoding.UTF8.GetBytes(boundaryText),
+    ["bad.bin"] = badText, ["ext.K"] = [], ["ext.K"] = []
+});
+var edgeStore = new PakStore(new Configuration { DataDirectory = Path.Combine(boundaryRoot, "data"),
+    PakDirectories = new() { ["edge"] = boundaryInput } });
+await edgeStore.Prepare(default);
+var edgeId = "edge/edge.pak/edge.txt";
+var expectedLines = boundaryText.TrimStart('\uFEFF').Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+var edgeRead = Json(await edgeStore.ReadText(edgeId, 0, 100, null, default));
+Check(edgeRead.GetProperty("total").GetInt32() == expectedLines.Length &&
+    edgeRead.GetProperty("lines").EnumerateArray().Select((line, i) =>
+        line.GetProperty("line").GetInt32() == i + 1 &&
+        line.GetProperty("text").GetString() == expectedLines[i][..Math.Min(expectedLines[i].Length, 2000)] &&
+        line.GetProperty("truncated").GetBoolean() == (expectedLines[i].Length > 2000)).All(ok => ok),
+    "UTF-8 blocks preserve mixed CR, LF, CRLF, embedded BOM, wide lines and final empty lines");
+var edgeSearch = Json(await edgeStore.SearchText("needle", "", 1, 5, null, default));
+Check(edgeSearch.GetProperty("total").GetInt32() == 3 &&
+    Hits(edgeSearch).Select(h => h.GetProperty("line").GetInt32()).SequenceEqual([5, 6]),
+    "block filtering and previews agree across skipped blocks and Unicode separators");
+var edgeBatch = Json(await edgeStore.ReadBatch([new(edgeId, 4, 2), new("edge/edge.pak/empty.txt"),
+    new(edgeId, int.MaxValue, 1), new("edge/edge.pak/bad.bin")], null, default)).GetProperty("results");
+string decodeError;
+try { PakArchive.Text(badText); throw new Exception("Invalid UTF-8 fixture"); }
+catch (DecoderFallbackException error) { decodeError = error.Message; }
+Check(edgeBatch[0].GetProperty("lines").GetArrayLength() == 2 &&
+    edgeBatch[1].GetProperty("total").GetInt32() == 1 && edgeBatch[2].GetProperty("lines").GetArrayLength() == 0 &&
+    edgeBatch[3].GetProperty("error").GetString() == decodeError, "empty file, extreme offset and file-relative decode errors");
+var unicodeExt = Json(await edgeStore.Search("", "all", "k", null, 1, 1, null, default));
+Check(unicodeExt.GetProperty("total").GetInt32() == 2 && unicodeExt.GetProperty("items").GetArrayLength() == 1,
+    "metadata search applies invariant extension casing before paging");
+CheckBlockBoundaries();
+void CheckBlockBoundaries()
+{
+    var buffers = new PakArchive.ReadBuffers();
+    foreach (var ending in new[] { "\r\n", "\r", "\n" })
+    foreach (int delta in Enumerable.Range(-4, 9))
+    {
+        var text = new string('x', PakArchive.ReadBuffers.BlockSize + delta) + ending + "é🧭" + ending;
+        var lines = new PakTextLines(Encoding.UTF8.GetBytes(text), buffers, default);
+        var actual = new List<string>();
+        while (lines.MoveNext()) actual.Add(lines.Current.ToString());
+        if (!actual.SequenceEqual(text.Split(ending, StringSplitOptions.None))) throw new Exception("Block boundary changed lines");
+    }
+    Console.WriteLine("PASS 27 block boundary cases with mixed-width Unicode");
+}
 Console.WriteLine("Evidence: " + root);
 
 // Small PAC1 fixture with alternating raw/zlib entries exercises the production archive reader.
