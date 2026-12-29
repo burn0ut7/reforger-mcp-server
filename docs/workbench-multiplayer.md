@@ -32,9 +32,17 @@ Other editors are not changed. Their start result has a `warning` when the port 
 
 ## Script error dialogs
 
-Diagnostic builds stop behind a modal dialog on each script error (`Virtual machine exception`, `We have Error() Check stated Line!`). A stopped server drops its clients. Every start through these tools therefore adds `-nothrow` to the live server and client parameters, and named or tool-launched Workbenches get it too: the error is still written to `console.log`. `GameWindows.cs` answers Ignore for servers and clients started any other way. It is woken by a window event and took 0.14 seconds in the live test.
+Diagnostic builds stop behind a modal dialog on each script error (`Virtual machine exception`, `We have Error() Check stated Line!`). A stopped server drops its clients. Every start through these tools therefore adds `-nothrow` to the live server and client parameters. The error is still written to `console.log`.
 
-A missing addon opened a topmost "Missing Addon" dialog even with `-nothrow`, because the engine checks its addons before it reads that option. `EarlyNoThrow.cs` sets the switch behind the option in memory as soon as such a server or client exists. It finds the switch in the program file, so it does not depend on the game version. The dialog came 50 ms after a server start; in 8 live starts on 2026-12-28 none appeared, and the log had the error each time. Tools report `Addon '...' not found` in `scriptErrors`. For a launch without `-nothrow`, the dialog is closed about 0.1 s after it opens.
+Servers and clients started any other way, for example by a script without that option, get the same: `EarlyNoThrow.cs` sets the switch behind the option in memory as soon as such a process exists, and in those that already run when the MCP server starts. Answering each dialog instead is not enough, because a script that fails on every frame opens a new one on every frame. In the live test a server without the option logged 372 exceptions and showed no dialog.
+
+Workbench draws its own dialog and must not get the switch, because it then starts no servers or clients. `GameWindows.cs` makes the first dialog of a Play invisible and clicks `Ignore All` in it by window messages. That covers every later exception until Play stops, and took about 0.03 seconds in 7 of 7 live runs. The errors are in the log and in `scriptErrors`.
+
+A missing addon opened a topmost "Missing Addon" dialog even with `-nothrow`, because the engine checks its addons before it reads that option. `EarlyNoThrow.cs` finds the switch in the program file, so it does not depend on the game version. If it finds none, the server logs a warning at startup and closes each dialog instead. The dialog came 50 ms after a server start; in 8 live starts on 2026-12-28 none appeared, and the log had the error each time. Tools report `Addon '...' not found` in `scriptErrors`.
+
+## Start a game from a script
+
+`scripts/start-game.ps1 server|client -Profile <folder> -GameArguments ...` starts a diagnostic server or client that stays out of the user's way and prints its process ID and log folder. A server gets no console window; a client gets `-window -nofocus -forceupdate`. Use it for command lines that `test_server` and `workbench_multiplayer` do not cover, such as a benchmark. The process is yours to stop.
 
 ## Focus and mouse
 

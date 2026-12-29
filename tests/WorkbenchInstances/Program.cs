@@ -194,8 +194,8 @@ try
     Check(EarlyNoThrow.Find(program) == 0x3456, "place of the no-dialog switch found from the program itself");
     Put(0x260, 0x48, 0x8d, 0x15); Number(0x263, 0x2011 - 0x1067); Put(0x271, 0xc6, 0x05, 0, 0, 0, 0, 1);
     Check(EarlyNoThrow.Find(program) is null, "an unclear program is left alone");
-    Check(EarlyNoThrow.Applies("ArmaReforgerServerDiag", ["-nothrow"]) && EarlyNoThrow.Applies("ArmaReforgerSteamDiag", ["-NoThrow"]) && !EarlyNoThrow.Applies("ArmaReforgerServerDiag", ["-x"]) &&
-        !EarlyNoThrow.Applies("ArmaReforgerSteam", ["-nothrow"]) && !EarlyNoThrow.Applies("ArmaReforgerWorkbenchSteamDiag", ["-nothrow"]), "only diagnostic servers and clients with -nothrow are changed");
+    Check(EarlyNoThrow.IsGame("ArmaReforgerServerDiag") && EarlyNoThrow.IsGame("ArmaReforgerSteamDiag") &&
+        !EarlyNoThrow.IsGame("ArmaReforgerSteam") && !EarlyNoThrow.IsGame("ArmaReforger_BE") && !EarlyNoThrow.IsGame("ArmaReforgerWorkbenchSteamDiag"), "only diagnostic servers and clients are changed, never the normal game or Workbench");
     Check(LogEvent.ScriptErrors(crash) is { Count: 1 } once && once[0]!.ToString() == "10 (x3): Virtual Machine Exception | Reason: NULL | Function: 'F'", "repeated crash reported once with its count");
     LogEvent[] build = [new(1, "SCRIPT", "", "x SCRIPT : Compiling Game scripts"), new(2, "SCRIPT", "error", "Bad type"), new(3, "SCRIPT", "error", "Can't compile \"Game\" script module!"), new(4, "PROFILING", "", "Compiling Game scripts took: 9 ms")];
     Check(ConsoleLogs.FailedCompilation(build) is ["2: Bad type", _] && ConsoleLogs.FailedCompilation([.. build, new(5, "SCRIPT", "", "Compiling Game scripts")]) is null && ConsoleLogs.FailedCompilation(build[..2]) is null, "failed compilation reported until the next one starts");

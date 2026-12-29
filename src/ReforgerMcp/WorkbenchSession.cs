@@ -253,7 +253,25 @@ public sealed partial class WorkbenchSession(Configuration configuration, Workbe
             return true;
         };
         if (!CaptureNative.EnumWindows(callback, 0)) throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error());
-        return handles.Select(AutomationElement.FromHandle).ToArray();
+        return [.. handles.Select(Element).OfType<AutomationElement>()];
+
+        // Progress windows close at any moment; one that is gone does not count and one that is closing is asked again.
+        static AutomationElement? Element(nint window)
+        {
+            for (var attempt = 0; ; attempt++)
+                try
+                {
+                    var element = AutomationElement.FromHandle(window);
+                    _ = element.Current.IsEnabled;
+                    return element;
+                }
+                catch (Exception ex) when (ex is ElementNotAvailableException or System.Runtime.InteropServices.COMException or ArgumentException)
+                {
+                    if (!CaptureNative.IsWindowVisible(window)) return null;
+                    if (attempt == 10) throw;
+                    Thread.Sleep(50);
+                }
+        }
     }
     internal static bool Press(AutomationElement dialog, string name)
     {

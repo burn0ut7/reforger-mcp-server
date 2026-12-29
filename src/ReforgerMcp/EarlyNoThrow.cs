@@ -6,19 +6,16 @@ using System.Text;
 
 namespace ReforgerMcp;
 
-// Makes -nothrow work from the start of a diagnostic server or client. The engine checks its addons before it reads that
-// option, so a missing addon opened a topmost "Missing Addon" dialog, 50 ms after a server started. This sets the switch
-// behind the option as soon as the process exists. The engine then only writes "Addon '...' not found" to the log.
-// Only for a launch that has -nothrow itself. The normal game is never opened, read or changed.
+// Sets the switch behind -nothrow in every diagnostic server and client as soon as the process exists. Without it a script
+// that fails on every frame opens a dialog on every frame, whoever started the game. With the option alone, a missing
+// addon still opened a topmost "Missing Addon" dialog, because the engine checks its addons before it reads options.
+// The engine writes each error to the log either way. The normal game is never opened, read or changed.
 internal static class EarlyNoThrow
 {
     private static readonly string[] Executables = [GameMouse.Executable, "ArmaReforgerServerDiag"];
     private static readonly ConcurrentDictionary<(string Path, DateTime Written), int?> switches = new();
 
     internal static bool IsGame(string processName) => Executables.Contains(processName, StringComparer.OrdinalIgnoreCase);
-
-    internal static bool Applies(string processName, string[] arguments) =>
-        IsGame(processName) && arguments.Contains(GameWindows.NoThrow, StringComparer.OrdinalIgnoreCase);
 
     // The place of the switch in this version of the program. Takes 40 ms once, so the server looks it up before a launch.
     internal static int? Locate(string path) => switches.GetOrAdd((path.ToLowerInvariant(), File.GetLastWriteTimeUtc(path)), _ => Find(File.ReadAllBytes(path)));
