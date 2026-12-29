@@ -110,6 +110,8 @@ The camera uses the managed profile adapter. For a missing or mismatched handler
 
 ## Import models, textures and sounds
 
+For 3D assets, follow the [model workflow](model-workflow.md) through the required in-world review, even for a static model or material-only change. The Workbench model preview can confirm import only. Place the actual resource in a lit World Editor scene or a running game world. Check lighting, reflections and LODs there. Verify runtime-only effects and behaviour in Play or the game. Keep visual QA open until there is in-world evidence.
+
 `workbench_import(processId, files)` registers new source files and imports changed ones again, without Play and without a script in the addon. Pass up to 32 files, textures before the materials and models that use them. Take the `resource` names it returns for prefabs, materials and sound configs; never invent a GUID. Commit the `.meta` files. To change import settings, edit the `.meta` of the result (`Phone.xob.meta`, `Phone_BCR.edds.meta`) and import the source again. After a failure read `log`, fix the source file and import again. An old server without this tool needs the update described in [MCP recovery](mcp-recovery.md).
 
 ## Compile and test

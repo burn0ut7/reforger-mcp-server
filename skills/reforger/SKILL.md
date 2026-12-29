@@ -1,6 +1,6 @@
 ---
 name: reforger
-description: Research, build and test Arma Reforger mods and related MCP tooling using installed game sources and resources.
+description: Research, build and test Arma Reforger mods and MCP tooling, including Blender models, Enfusion materials and in-world asset review.
 ---
 
 # Reforger
@@ -36,6 +36,7 @@ If Reforger MCP is unavailable or failing, follow [MCP recovery](references/mcp-
 | Write or generate Enforce Script | [Scripting conventions](references/scripting-style.md) |
 | Open your own Workbench beside other chats, edit, compile, Play, read logs | [Workbench operations](references/workbench-workflow.md) |
 | Look at the open world | [Camera inspection](references/workbench-workflow.md#inspect-the-open-world-visually) |
+| Author, import or review models, PBR textures, materials, skinning or LODs | [Blender and Enfusion model workflow](references/model-workflow.md). Author through Blender MCP. Require a lit in-world check in World Editor or the running game through Reforger MCP. A standalone Workbench preview is import evidence only. Verify runtime behaviour in Play or the game. |
 | Animation, recorded motion, video, particles, spatial sound | [Motion and cues](references/motion-workflow.md) |
 | Create, change or debug player UI | [UI workflow](references/ui-workflow.md), including its concept step and independent visual review |
 | Find layouts, controls or design precedents | [Resource index](references/ui-resource-index.md), [UI research](references/ui-research.md) |
