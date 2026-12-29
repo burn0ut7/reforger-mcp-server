@@ -50,7 +50,7 @@ public sealed class Workbench(Configuration configuration, WorkbenchInstances? m
         }
     }
 
-    public object OpenProject(string projectPath, CancellationToken cancellationToken, string[]? addons = null, string? instance = null)
+    public object OpenProject(string projectPath, CancellationToken cancellationToken, string[]? addons = null, string? instance = null, string? title = null)
     {
         lock (gate)
         {
@@ -65,6 +65,11 @@ public sealed class Workbench(Configuration configuration, WorkbenchInstances? m
             if (missing.Length > 0) throw new InvalidOperationException("Missing configured Workbench inputs: " + string.Join(", ", missing));
 
             if (instance is not null) WorkbenchInstances.ValidateName(instance);
+            if (title is not null)
+            {
+                if (instance is null) throw new ArgumentException("title requires a named instance.");
+                title = WorkbenchTitles.Validate(title);
+            }
 
             // Shared across server processes in this Windows session. No lock is held across an await.
             using var launchMutex = new Mutex(false, @"Local\ReforgerMcp.Workbench.Launch");
@@ -75,7 +80,7 @@ public sealed class Workbench(Configuration configuration, WorkbenchInstances? m
                 catch (AbandonedMutexException) { acquired = true; }
                 if (!acquired) throw new InvalidOperationException("Workbench launch is busy. Inspect workbench_status before another request.");
                 cancellationToken.ThrowIfCancellationRequested();
-                if (instance is not null) return OpenInstance(config, instance, projectPath, selectedAddons, cancellationToken);
+                if (instance is not null) return OpenInstance(config, instance, projectPath, selectedAddons, cancellationToken, title);
                 var instances = Observe(config);
                 if (instances.Length > 0)
                     throw new InvalidOperationException("Workbench is already running or could not be inspected (PIDs: " +
@@ -149,7 +154,7 @@ public sealed class Workbench(Configuration configuration, WorkbenchInstances? m
             ? config.AddonDirectories : [folder.Replace('\\', '/'), .. config.AddonDirectories];
     }
 
-    private object OpenInstance(WorkbenchConfiguration config, string name, string projectPath, string[] addons, CancellationToken cancellationToken)
+    private object OpenInstance(WorkbenchConfiguration config, string name, string projectPath, string[] addons, CancellationToken cancellationToken, string? title)
     {
         string[] arguments = [];
         var record = named.Launch(name, projectPath, addons, instance =>
@@ -163,10 +168,10 @@ public sealed class Workbench(Configuration configuration, WorkbenchInstances? m
             var started = Process.Start(start) ?? throw new InvalidOperationException("Process.Start returned no process. Inspect workbench_status before retrying.");
             _ = Task.Run(() => NativeWorkbench.PrepareLaunch(started.Id, verified));
             return started;
-        });
+        }, title);
         return new
         {
-            state = "started", instance = record.Name, processId = record.ProcessId, runtimePort = record.Port, gamePort = record.GamePort,
+            state = "started", instance = record.Name, title = record.Caption, processId = record.ProcessId, runtimePort = record.Port, gamePort = record.GamePort,
             requestedProject = record.ProjectPath, launchedAt = record.LaunchedAt, executable = config.Executable, arguments,
             profileDirectory = record.ProfileDirectory, logSource = record.LogSource, projectReadiness = "unverified",
             message = "A separate editor was started; project initialization may still fail or display a dialog. Pass this processId to every " +
@@ -236,7 +241,7 @@ public sealed class Workbench(Configuration configuration, WorkbenchInstances? m
 
     private object Describe(Process process, WorkbenchConfiguration config) =>
         named.Managed(process.Id, process.StartTime.ToUniversalTime().Ticks) is { } instance
-            ? new { managed = true, name = (string?)instance.Name, project = (string?)instance.ProjectPath, runtimePort = (int?)instance.Port, logSource = (string?)instance.LogSource }
+            ? new { managed = true, title = instance.Caption, name = (string?)instance.Name, project = (string?)instance.ProjectPath, runtimePort = (int?)instance.Port, logSource = (string?)instance.LogSource }
             : new { managed = false, name = (string?)null, project = (string?)null, runtimePort = config.RuntimePort, logSource = (string?)null };
 
     public void Dispose()

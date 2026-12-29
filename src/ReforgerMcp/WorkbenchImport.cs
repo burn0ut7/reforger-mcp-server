@@ -53,6 +53,8 @@ public sealed partial class WorkbenchSession
     {
         if (fbx is not ("model" or "animation")) throw new ArgumentException("fbx must be model or animation.");
         if (files.Length is < 1 or > ImportFiles.Limit) throw new ArgumentException($"files must contain 1-{ImportFiles.Limit} paths.");
+        if (Adapter != RuntimeAdapter.Current)
+            throw new InvalidOperationException("This editor predates file import. Use workbench_runtime_setup(action=install) when safe to reload.");
         var sources = files.Select(f => ImportFiles.Resolve(f, Managed?.ProjectPath)).DistinctBy(s => s.FullPath, StringComparer.OrdinalIgnoreCase).ToArray();
         return Start(token =>
         {

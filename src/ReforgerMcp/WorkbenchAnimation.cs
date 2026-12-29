@@ -106,12 +106,12 @@ public sealed partial class WorkbenchSession
         token.ThrowIfCancellationRequested();
         var result = RuntimeNet.Call(port, new
         {
-            APIFunc = "RST_Animation", build = RuntimeAdapter.Build, token = receipt, action = command.Action,
+            APIFunc = "RST_Animation", build = Adapter.Build, token = receipt, action = command.Action,
             clip = clip?.Id ?? "", session = command.Session ?? "", scene = command.Scene ?? "", ms = command.Ms,
             origin = command.Origin.Select(CameraPose.WireFloat), records = clip == null ? "" :
                 command.Action == "check" ? AnimationClip.PlayerSource() + "\n" + clip.Export() : string.Join(';', clip.Records)
         });
-        if (!result.TryGetProperty("adapterBuild", out var build) || build.GetString() != RuntimeAdapter.Build ||
+        if (!result.TryGetProperty("adapterBuild", out var build) || build.GetString() != Adapter.Build ||
             !result.TryGetProperty("token", out var echo) || echo.GetString() != receipt ||
             !result.TryGetProperty("state", out var state) || string.IsNullOrEmpty(state.GetString()))
             throw new InvalidOperationException("Animation response identity mismatch. Check runtime setup and status before further actions.");

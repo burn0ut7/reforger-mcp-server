@@ -12,6 +12,8 @@ namespace ReforgerMcp;
 public sealed record ManagedInstance(string Name, int ProcessId, DateTimeOffset ProcessStartedUtc, int Port,
     string ProjectPath, string[] Addons, string Directory, DateTimeOffset LaunchedAt, int GamePort = 0)
 {
+    [JsonInclude] public string? Title { get; internal set; }
+    [JsonIgnore] public string Caption => Title ?? WorkbenchTitles.FromName(Name);
     [JsonIgnore] public string LogSource => WorkbenchInstances.LogSourcePrefix + Name;
     // Workbench appends "profile" and "logs" to the directory given to -profile.
     [JsonIgnore] public string LogDirectory => Path.Combine(Directory, "logs");
@@ -82,7 +84,7 @@ public sealed partial class WorkbenchInstances
     [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,31}\\z")] private static partial Regex NamePattern();
 
     // Runs the launch and records it before any other thread can bind the new process to a context.
-    internal ManagedInstance Launch(string name, string projectPath, string[] addons, Func<ManagedInstance, Process> start)
+    internal ManagedInstance Launch(string name, string projectPath, string[] addons, Func<ManagedInstance, Process> start, string? title = null)
     {
         var workbench = configuration.Workbench ?? throw new InvalidOperationException("Workbench is not configured.");
         if (workbench.ProcessId is not null)
@@ -108,7 +110,7 @@ public sealed partial class WorkbenchInstances
             var gamePort = SelectPort(workbench.GamePortStart, games, "game server");
 
             var directory = Path.Combine(Root, LogSourcePrefix + name);
-            var record = new ManagedInstance(name, 0, default, port, projectPath, addons, directory, DateTimeOffset.UtcNow, gamePort);
+            var record = new ManagedInstance(name, 0, default, port, projectPath, addons, directory, DateTimeOffset.UtcNow, gamePort) { Title = title };
             using var process = start(record);
             record = record with { ProcessId = process.Id, ProcessStartedUtc = new(process.StartTime.ToUniversalTime()) };
             managed[name] = record;
@@ -120,6 +122,20 @@ public sealed partial class WorkbenchInstances
             }
             return record;
         }
+    }
+
+    internal object Retitle(int processId, string title)
+    {
+        title = WorkbenchTitles.Validate(title);
+        var instance = Resolve(processId).Managed ?? throw new InvalidOperationException("Only named Workbenches have task titles.");
+        lock (gate)
+        {
+            if (!IsRunning(instance) || !ReferenceEquals(managed[instance.Name], instance))
+                throw new InvalidOperationException("The named editor changed. Check workbench_status.");
+            WriteAtomically(Path.Combine(instance.Directory, "instance.json"), JsonSerializer.Serialize(instance with { Title = title }, Configuration.Json));
+            instance.Title = title;
+        }
+        return WorkbenchTitles.Apply(instance);
     }
 
     internal static int SelectPort(int first, IReadOnlySet<int> reserved, string purpose)

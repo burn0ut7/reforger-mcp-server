@@ -48,7 +48,7 @@ public sealed class WorkbenchTools(Workbench workbench, PakStore store, Workbenc
             catch (ArgumentException) { } // Exited during the observation.
             var row = ToolOutput.Compact(new
             {
-                processId = id, instance = editor["instance"]?["name"], project = editor["instance"]?["project"], windowTitle = editor["windowTitle"],
+                processId = id, instance = editor["instance"]?["name"], title = editor["instance"]?["title"], project = editor["instance"]?["project"], windowTitle = editor["windowTitle"],
                 responding = editor["responding"], runtimePort = editor["instance"]?["runtimePort"], logSource = log, idleMinutes = idle.Minutes >= 10 ? idle.Minutes : (int?)null, keptOpen = idle.Kept, observationError = editor["observationError"]
             });
             if (Games(games.Where(g => g.WorkbenchProcessId == id)) is { Count: > 0 } owned) row["games"] = owned;
@@ -68,6 +68,12 @@ public sealed class WorkbenchTools(Workbench workbench, PakStore store, Workbenc
         [Description("Absolute path to the addon .gproj file; paths with spaces are supported.")] string projectPath,
         CancellationToken cancellationToken = default,
         [Description("Optional additional addon IDs or GUIDs passed as -addons. Must be available in configured addonDirectories; native dependencies still apply.")] string[]? addons = null,
-        [Description("Name for a separate editor, 1-32 lowercase letters, digits or hyphens. Reusing the name of a closed instance restores its settings and profile.")] string? instance = null)
-        => Report(() => workbench.OpenProject(projectPath, cancellationToken, addons, instance));
+        [Description("Name for a separate editor, 1-32 lowercase letters, digits or hyphens. Reusing the name of a closed instance restores its settings and profile.")] string? instance = null,
+        [Description("Task title for a named instance, 1–4 words up to 40 characters. Defaults to the readable instance name. World Editor adds · World. Leaves addon metadata unchanged.")] string? title = null)
+        => Report(() => workbench.OpenProject(projectPath, cancellationToken, addons, instance, title));
+
+    [McpServerTool(Name = "workbench_title", ReadOnly = false, Destructive = false, OpenWorld = false)]
+    [Description("Change the taskbar and window captions of one running named Workbench and its World Editor. Returns observed captions. Does not rename the instance, change addon files or switch focus.")]
+    public object Title(int processId, [Description("Short task name, 1–4 words up to 40 characters, without the World suffix.")] string title)
+        => Report(() => instances!.Retitle(processId, title));
 }

@@ -9,7 +9,7 @@ capture_windows capture_screenshot capture_sequence capture_video capture_audio
 engine_targets engine_prepare engine_job engine_cancel engine_diagnostics engine_search engine_function engine_references
 pak_prepare pak_search pak_search_text pak_read pak_extract script_api pak_resolve addon_check log_wait log_sessions log_read
 workbench_import workbench_status workbench_project_context workbench_windows workbench_controls
-workbench_window_action workbench_open_project workbench_terminate workbench_close workbench_open_world workbench_camera workbench_animation workbench_animation_record workbench_animation_review
+workbench_window_action workbench_title workbench_open_project workbench_terminate workbench_close workbench_open_world workbench_camera workbench_animation workbench_animation_record workbench_animation_review
 workbench_reload_scripts workbench_operation workbench_policy
 workbench_dynamic_choices workbench_reference_choices workbench_load_extension workbench_create_entity workbench_entity workbench_query_entities workbench_inspect_entity workbench_edit_entity
 workbench_open_prefab workbench_inspect_prefab workbench_save_prefab_definition workbench_create_child_prefab workbench_save_prefab
@@ -29,7 +29,7 @@ if (args is ["--self-test"])
     Check(!Verdict.SemanticOk(JsonSerializer.SerializeToElement(new { state = "failed" })));
     Check(!Verdict.SemanticOk(JsonSerializer.SerializeToElement(new { data = new { ok = false } })));
     Check(!Verdict.SemanticOk(JsonSerializer.SerializeToElement(new { state = "pending" })));
-    Check(names.Length == 66 && names.Distinct().Count() == 66);
+    Check(names.Length == 67 && names.Distinct().Count() == 67);
     Console.WriteLine("10 acceptance-gate regression checks passed."); return 0;
 }
 if (args.Length != 2) throw new ArgumentException("Usage: McpAcceptance <configuration.json> <new evidence directory> OR --self-test");

@@ -65,6 +65,15 @@ try
     WorkbenchInstanceFiles.CopyScripts(shared, profile);
     Check(RuntimeAdapter.Hash(RuntimeAdapter.PathIn(profile)) == RuntimeAdapter.InstalledHash, "installed adapter survives a script refresh");
 
+    var earlier = Directory.CreateDirectory(Path.Combine(root, "earlier")).FullName;
+    var adapterFile = RuntimeAdapter.PathIn(earlier);
+    Directory.CreateDirectory(Path.GetDirectoryName(adapterFile)!);
+    File.WriteAllBytes(adapterFile, RuntimeAdapter.BeforeImport.InstalledSource);
+    Check(RuntimeAdapter.ForProfile(earlier) == RuntimeAdapter.BeforeImport && RuntimeAdapter.ForProfile(profile) == RuntimeAdapter.Current,
+        "running editors select their own verified adapter build");
+    File.AppendAllText(adapterFile, "changed");
+    Check(RuntimeAdapter.ForProfile(earlier) != RuntimeAdapter.BeforeImport, "modified scripts cannot claim the previous build");
+
     // Launch arguments.
     var addons = Directory.CreateDirectory(Path.Combine(root, "addons one")).FullName;
     var configuration = new Configuration
@@ -202,6 +211,18 @@ try
     File.WriteAllText(waitFile, "short\n");
     try { follower.Drain(); Check(false, "replaced log rejected"); } catch (InvalidOperationException) { Check(true, "replaced log rejected"); }
 
+    // Task captions do not rename the project or become a routing key.
+    Check(WorkbenchTitles.FromName("radio-range-check") == "Radio Range Check" &&
+        WorkbenchTitles.FromName("a--b-c-d-e") == "A B C D", "short labels for earlier named instances");
+    Check(WorkbenchTitles.Validate("  GC   AI Test ") == "GC AI Test", "title spacing and acronym case");
+    foreach (var bad in new[] { "", "  ", "a\nb", "Test *", "a b c d e", new string('a', 41) })
+        Reject<ArgumentException>(() => WorkbenchTitles.Validate(bad), "title", "unsafe or long title rejected");
+    Check(WorkbenchTitles.Caption("GC AI", false, "Enfusion Workbench - Sample") == "GC AI" &&
+        WorkbenchTitles.Caption("GC AI", true, "World Editor - level.ent*") == "GC AI · World *" &&
+        WorkbenchTitles.Caption("GC AI", true, "World Editor - saved.ent") == "GC AI · World", "task first, distinct world, dirty marker preserved");
+    Check(WorkbenchTitles.IsMain(0, "Enfusion Workbench - Sample") && WorkbenchTitles.IsWorld(0, "World Editor - level.ent") &&
+        !WorkbenchTitles.IsWorld(0, "World Editor Settings") && !WorkbenchTitles.IsMain(0, "Enfusion Workbench Help"), "unchanged windows and unrelated dialogs");
+
     // Addressing.
     var instances = new WorkbenchInstances(configuration);
     ManagedInstance Launch(WorkbenchInstances owner, string name, string project) => owner.Launch(name, project, [], _ =>
@@ -212,6 +233,7 @@ try
     });
     var own = instances.Resolve(null);
     Check(own.ProcessId == Environment.ProcessId && own.Managed is null && own.Configuration.Workbench!.RuntimePort == 5790, "single editor needs no processId and keeps the configured port");
+    Reject<InvalidOperationException>(() => instances.Retitle(own.ProcessId, "Radio"), "Only named", "user editor protected");
     var a = Launch(instances, "a", "C:/a.gproj");
     var b = Launch(instances, "b", "C:/b.gproj");
     Check(new[] { a.Port, b.Port }.Distinct().Count() == 2 && a.Port > 5791 && b.Port > 5791, "each instance gets its own port, avoiding the main editor and the MCP server");
@@ -276,8 +298,13 @@ try
     static string Type(object value) => RuntimeCall.Typed(System.Text.Json.JsonSerializer.SerializeToElement(value)).GetProperty("type").GetString()!;
     Check(Type(5) == "int" && Type(1.5) == "float" && Type(true) == "bool" && Type("a") == "string" && Type(new[] { 1, 2, 3 }) == "vector" && Type(new { type = "float", value = 2 }) == "float", "plain argument types");
 
+    Reject<ArgumentException>(() => new Workbench(configuration, instances).OpenProject(gproj, default, title: "Radio"), "named instance", "title requires private instance");
+
     // Recovery.
+    instances.Retitle(b.ProcessId, "Radio Range");
+    Check(b.Caption == "Radio Range" && b.Name == "b" && b.ProjectPath == "C:/b.gproj" && a.Caption == "A", "caption scoped to its process, profile and addon unchanged");
     var restarted = new WorkbenchInstances(configuration);
+    Check(restarted.Resolve(b.ProcessId).Managed!.Caption == "Radio Range", "task caption survives server restart");
     Check(restarted.Resolve(b.ProcessId) is { Managed.Name: "b" } recovered && recovered.Configuration.Workbench!.RuntimePort == b.Port, "server restart keeps instance identity and port");
     started[0].Kill(); started[0].WaitForExit();
     Reject<InvalidOperationException>(() => instances.Resolve(a.ProcessId), "No controllable", "closed editor is not replaced by another");

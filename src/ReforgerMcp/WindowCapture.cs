@@ -142,7 +142,7 @@ public sealed partial class WindowCapture(Configuration configuration, Workbench
         lock (gate)
         {
             var windows = selections.Values.Where(s => s.ProcessId == processId && !s.Closed).OrderByDescending(s => s.Window.ExpiresAt).ToArray();
-            return (windows.FirstOrDefault(s => s.Window.Title.StartsWith("World Editor", StringComparison.Ordinal)) ?? windows.FirstOrDefault(s => s.Window.Title == "Arma Reforger"))?.Window.WindowId
+            return (windows.FirstOrDefault(s => s.Window.Target == "workbench" && WorkbenchTitles.IsWorld(s.Handle, s.Window.Title)) ?? windows.FirstOrDefault(s => s.Window.Title == "Arma Reforger"))?.Window.WindowId
                 ?? throw new ArgumentException(windows.Length == 0 ? $"No window of processId {processId}. See capture_windows." : "World Editor is not open. For another window, take a windowId from capture_windows.");
         }
     }
@@ -256,7 +256,7 @@ public sealed partial class WindowCapture(Configuration configuration, Workbench
         lock (gate)
         {
             if (!selections.TryGetValue(windowId, out var selected) || selected.ProcessId != processId ||
-                selected.Window.Target != "workbench" || !Title(selected.Handle).StartsWith("World Editor", StringComparison.Ordinal))
+                selected.Window.Target != "workbench" || !WorkbenchTitles.IsWorld(selected.Handle, Title(selected.Handle)))
                 throw new ArgumentException("Select this process's World Editor from capture_windows.");
             Validate(selected);
         }

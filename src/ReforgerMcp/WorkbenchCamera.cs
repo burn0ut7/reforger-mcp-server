@@ -51,12 +51,12 @@ public sealed partial class WorkbenchSession
             var pose = target.GetValueOrDefault();
             var result = RuntimeNet.Call(port, new
             {
-                APIFunc = "RST_EditorCamera", token = receipt, build = RuntimeAdapter.Build,
+                APIFunc = "RST_EditorCamera", token = receipt, build = Adapter.Build,
                 world, move = target.HasValue,
                 px = CameraPose.WireFloat(pose.Position.X), py = CameraPose.WireFloat(pose.Position.Y), pz = CameraPose.WireFloat(pose.Position.Z),
                 dx = CameraPose.WireFloat(pose.Direction.X), dy = CameraPose.WireFloat(pose.Direction.Y), dz = CameraPose.WireFloat(pose.Direction.Z)
             });
-            if (!result.TryGetProperty("adapterBuild", out var build) || build.GetString() != RuntimeAdapter.Build ||
+            if (!result.TryGetProperty("adapterBuild", out var build) || build.GetString() != Adapter.Build ||
                 !result.TryGetProperty("token", out var echo) || echo.GetString() != receipt)
                 throw new InvalidOperationException("Camera adapter identity mismatch. Check workbench_runtime_setup.");
             var state = result.GetProperty("state").GetString();

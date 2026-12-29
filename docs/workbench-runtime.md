@@ -10,6 +10,8 @@ Open the intended project in the supported Workbench. Use `workbench_runtime_set
 
 A [named instance](workbench.md#several-editors-at-once) receives its own port and the adapter at launch and needs none of the setup below.
 
+A named editor already running when MCP restarts can keep the exact previous protocol 2 adapter without the import handler. The server matches the installed file against its embedded scripts and checks the live build and receipt. If `importAvailable` is false, install the current adapter when safe to reload before using `workbench_import`. New launches install the current version.
+
 For other editors, set `workbench.runtimePort` in your server configuration to that observed port and restart the MCP connection after editing its configuration. Setup preserves the editor's port; a missing/mismatched client port rejects installation/enablement before mutation. Configure `logDirectories.workbench` as described in [console logs](console-logs.md).
 
 Stop Play, close unsupported editors and save script tabs. World Editor may remain open; installation uses the normal reload implementation. Run `workbench_runtime_setup(action="install", processId=...)`. It installs the server's embedded adapter at `<active-profile>/scripts/WorkbenchGame/ReforgerMcp/RST_Runtime.c`, enables NET API through the native owner, persists the enabled setting, reloads scripts when the current adapter is not already confirmed loaded, and verifies readiness. Dedicated-server control uses the stock plugin independently of this adapter; see [multiplayer](workbench-multiplayer.md#dedicated-launch-paths). No gameplay addon is modified. The profile is resolved through Workbench's filesystem, including custom profiles; no Documents-path guess is used.

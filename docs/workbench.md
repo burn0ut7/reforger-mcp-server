@@ -1,6 +1,6 @@
 # Direct Workbench launch
 
-The same C# MCP server exposes two launch/status tools for all compatible clients. No scripted bridge, UI automation, native injection, Java or Ghidra is used by these two tools. Separate [script commands](workbench-scripts.md) and [world opening](workbench-worlds.md) share one version-checked in-process dispatcher, with the same configured executable. These launch tools use accessibility only for read-only status and readiness checks. Separate [control/dialog tools](workbench-windows.md) inspect and invoke native controls.
+The same C# MCP server exposes launch, title and status tools for all compatible clients. No scripted bridge, UI automation, native injection, Java or Ghidra is required for caption changes. Separate [script commands](workbench-scripts.md) and [world opening](workbench-worlds.md) share one version-checked in-process dispatcher, with the same configured executable. These launch tools use accessibility only for read-only status and readiness checks. Separate [control/dialog tools](workbench-windows.md) inspect and invoke native controls.
 
 In your `configuration.json`, set `workbench.executable` to the installed Workbench executable and `workbench.addonDirectories` to the directories containing its dependencies. Include the **game installation's** `addons` directory, plus any mod dependency roots. Paths resolve relative to the configuration file, with the same environment/`${Documents}` expansion as other settings. Commas in directory paths are rejected because Workbench treats them as separators. The directories must exist.
 
@@ -41,10 +41,14 @@ After an uncertain response, inspect status and the editor before another explic
 Each chat or agent can have its own Workbench with its own project, addons and NET API port:
 
 ```json
-{"projectPath":"D:/Mods/MyAddon/addon.gproj","instance":"my-addon"}
+{"projectPath":"D:/Mods/MyAddon/addon.gproj","instance":"radio-actions","title":"Radio Actions"}
 ```
 
 `workbench_open_project` with `instance` starts the configured executable directly, beside any editors already running, including one opened through Steam. Launching through Steam is not supported for this, because Steam may not start a second copy. The result contains the new `processId`, `runtimePort` and `logSource`. Pass that `processId` to every later call. Then call `workbench_runtime_setup(action="wait", processId)` once; the adapter is installed before startup, so no reload is needed.
+
+The optional `title` sets the caption for a named editor. Use one to four words, up to 40 characters. Without it the first four words of the instance name are used. The taskbar shows `Radio Actions` and `Radio Actions · World`. A trailing unsaved marker stays visible. Use `workbench_title(processId, title)` to change the pair while running. Check `state` and the observed `captions`. `no_visible_editor` means the label is saved for when a window appears. `unverified` means at least one caption could not be confirmed.
+
+The server remembers the label for that launch across server restarts. The next launch can choose another. Windows supplies the display caption independently of the addon and world files. The server tags each window with its role before changing its caption, so capture and close can still distinguish them. Unnamed editors keep their original titles.
 
 Each name owns `<dataDirectory>/workbench-instances/instance-<name>/`:
 

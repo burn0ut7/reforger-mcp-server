@@ -19,7 +19,7 @@ public sealed partial class WorkbenchSession
         RuntimeNet.VerifyListener(port, process.Id);
         var receipt = Guid.NewGuid().ToString("N");
         var response = RuntimeNet.Call(port, new { APIFunc = "RST_EditorChoices", provider, kind = kind == "entities" ? kind : "", token = receipt });
-        if (response.GetProperty("adapterBuild").GetString() != RuntimeAdapter.Build || response.GetProperty("token").GetString() != receipt)
+        if (response.GetProperty("adapterBuild").GetString() != Adapter.Build || response.GetProperty("token").GetString() != receipt)
             throw new InvalidOperationException("Editor choices adapter identity mismatch; install this server's adapter.");
         return (object)response;
     }, ct);
@@ -45,7 +45,7 @@ public sealed partial class WorkbenchSession
             RuntimeNet.VerifyListener(port, process.Id);
             var receipt = Guid.NewGuid().ToString("N");
             var response = RuntimeNet.Call(port, new { APIFunc = "RST_EditorChoices", provider = group.Key, token = receipt });
-            if (response.GetProperty("adapterBuild").GetString() != RuntimeAdapter.Build || response.GetProperty("token").GetString() != receipt)
+            if (response.GetProperty("adapterBuild").GetString() != Adapter.Build || response.GetProperty("token").GetString() != receipt)
                 throw new InvalidOperationException("Editor choices adapter identity mismatch; install this server's adapter.");
             var state = response.GetProperty("state").GetString();
             if (state == "world_unavailable") return new { state = "waiting_for_editor" };

@@ -131,7 +131,7 @@ public sealed class WorkbenchClosing(Configuration configuration, WorkbenchInsta
             var windows = Windows(process.Id);
             // Workbench marks unsaved work with * in the title.
             if (!discard && windows.Any(w => w.Title.EndsWith('*'))) return "unsaved";
-            if (windows.FirstOrDefault(w => w.Title.StartsWith("Enfusion Workbench", StringComparison.Ordinal)) is not { Handle: not 0 } main) return "blocked";
+            if (windows.FirstOrDefault(w => WorkbenchTitles.IsMain(w.Handle, w.Title)) is not { Handle: not 0 } main) return "blocked";
             if (!IsWindowEnabled(main.Handle)) return "blocked";
             instances.Closed(context, reason);
             PostMessage(main.Handle, CloseMessage, 0, 0);

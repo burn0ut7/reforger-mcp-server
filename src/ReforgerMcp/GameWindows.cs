@@ -15,7 +15,7 @@ namespace ReforgerMcp;
 // lasts until Play stops. The engine has already written the error to console.log when the dialog opens.
 // Mouse: a client confines the cursor to its window while it believes it is active, which can be wrong. GameMouse takes
 // that ability away while the client starts and lets its window open behind the others, where no click lands on it.
-internal sealed class GameWindows(Configuration configuration, ILogger<GameWindows> logger) : BackgroundService
+internal sealed class GameWindows(Configuration configuration, WorkbenchInstances instances, ILogger<GameWindows> logger) : BackgroundService
 {
     internal const string NoThrow = "-nothrow";
     // What the base game's own automated tests pass; without -forceupdate an inactive client stands still.
@@ -63,6 +63,7 @@ internal sealed class GameWindows(Configuration configuration, ILogger<GameWindo
         {
             if (objectId != 0) return;
             if (type is ObjectShown or ObjectNamed) consoles.Changed(window, type == ObjectShown);
+            if (type is ObjectShown or ObjectNamed) WorkbenchTitles.Changed(window, configuration, instances, logger);
             if (type == ObjectShown) HideLoading(window);
             // In an editor that a chat opened this dialog is never shown, only created and named.
             if (IsEditorException(window)) { if (type == ObjectShown) Hide(window); _ = IgnoreAll(window, ct); return; }
@@ -80,6 +81,7 @@ internal sealed class GameWindows(Configuration configuration, ILogger<GameWindo
             else if (IsWindowVisible(window))
             {
                 consoles.Existing(window);
+                WorkbenchTitles.Changed(window, configuration, instances, logger);
                 HideLoading(window);
                 if (IsErrorDialog(window)) _ = Answer(window, ct); else { FreeMouse(window); MoveBack(window); }
             }
@@ -183,7 +185,7 @@ internal sealed class GameWindows(Configuration configuration, ILogger<GameWindo
         EnumWindows((window, unused) =>
         {
             CaptureNative.GetWindowThreadProcessId(window, out var owner);
-            return !(found = owner == id && IsWindowVisible(window) && Text(window, CaptureNative.GetWindowText).StartsWith("Enfusion Workbench", StringComparison.Ordinal));
+            return !(found = owner == id && IsWindowVisible(window) && WorkbenchTitles.IsMain(window, Text(window, CaptureNative.GetWindowText)));
         }, 0);
         return found;
     }

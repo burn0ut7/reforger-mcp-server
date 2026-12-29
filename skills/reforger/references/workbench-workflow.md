@@ -37,12 +37,14 @@ Several chats work at the same time. All of them share one MCP server, and each 
 
 **Open yours**
 
-1. `workbench_open_project(projectPath, instance="<addon>-<topic>")`, for example `my-addon-hud`. The name shows other chats whose it is. If the name is taken and this chat did not open it, choose another. Reuse your own closed name to get its settings back.
+1. `workbench_open_project(projectPath, instance="radio-actions", title="Radio Actions")`. Lead with the distinguishing task, usually two or three words. Use up to four words and 40 characters. Give parallel roles distinct labels like `Radio Authoring` and `Radio Test`. The instance name identifies the profile. If the name is taken and this chat did not open it, choose another. Reuse your own closed name to get its settings back.
 2. Pass the returned `processId` to `log_read` and every Workbench call that accepts it. Selection and operation IDs already identify the instance.
 3. `workbench_runtime_setup(action="wait", processId)` once. It returns when the editor is ready, its scripts fail to compile (with the errors) or a dialog needs an answer.
 4. Check with `workbench_project_context(processId)` that your addon is loaded and `missingDependencies` is absent.
 
 The instance has its own settings, profile, logs, NET API port and dedicated-server port, so reload, Play and server tests do not disturb the others. Never launch through Steam, which may not start a second copy.
+
+Workbench shows the task alone and World Editor adds `· World`. If the job changes, use `workbench_title(processId, title)` on your own instance. Check the returned captions or `workbench_windows(processId, details=false)` once. Keep using the PID for routing. On older clients choose a readable hyphenated instance name. Give a **new disposable test addon** a short descriptive project title at creation. Never rename an existing addon, including GC projects, to label a window.
 
 **While you work**
 

@@ -9,22 +9,37 @@ namespace ReforgerMcp;
 
 internal static class RuntimeAdapter
 {
-    internal static readonly byte[] Source = ReadSource();
-    internal static readonly string Build = Convert.ToHexString(SHA256.HashData(Source));
-    internal static readonly byte[] InstalledSource = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(Source).Replace("__RST_ADAPTER_BUILD__", Build, StringComparison.Ordinal));
-    internal static readonly string InstalledHash = Convert.ToHexString(SHA256.HashData(InstalledSource));
-    private static byte[] ReadSource()
+    internal sealed record Version(string Build, byte[] InstalledSource, string InstalledHash);
+    internal static readonly Version Current = Package(true), BeforeImport = Package(false);
+    internal static string Build => Current.Build;
+    internal static string InstalledHash => Current.InstalledHash;
+    internal static byte[] InstalledSource => Current.InstalledSource;
+
+    // Editors already running at server upgrade keep the same protocol and handlers.
+    // Recognize exactly the same embedded scripts without the newly added import handler.
+    internal static Version ForProfile(string profile)
+    {
+        var file = PathIn(profile);
+        CheckPath(file);
+        return File.Exists(file) && Hash(file) == BeforeImport.InstalledHash ? BeforeImport : Current;
+    }
+
+    private static Version Package(bool includeImport)
     {
         using var output = new MemoryStream();
         foreach (var resource in new[] { "ReforgerMcp.RuntimeAdapter", "ReforgerMcp.EditorChoicesAdapter", "ReforgerMcp.EntityReferenceEditAdapter", "ReforgerMcp.EditorCameraAdapter", "ReforgerMcp.ImportAdapter",
                      "ReforgerMcp.AnimationPlayer", "ReforgerMcp.AnimationAdapter" })
         {
+            if (!includeImport && resource == "ReforgerMcp.ImportAdapter") continue;
             using var input = typeof(RuntimeAdapter).Assembly.GetManifestResourceStream(resource)
                 ?? throw new InvalidOperationException("Server distribution is missing its embedded adapter: " + resource);
             input.CopyTo(output);
             output.WriteByte((byte)'\n');
         }
-        return output.ToArray();
+        var source = output.ToArray();
+        var build = Convert.ToHexString(SHA256.HashData(source));
+        var installed = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(source).Replace("__RST_ADAPTER_BUILD__", build, StringComparison.Ordinal));
+        return new(build, installed, Convert.ToHexString(SHA256.HashData(installed)));
     }
     internal static string PathIn(string profile) => Path.Combine(profile, "scripts", "WorkbenchGame", "ReforgerMcp", "RST_Runtime.c");
     internal static string Hash(string path) { using var file = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(file)); }
@@ -81,13 +96,13 @@ internal static class RuntimeAdapter
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
-    internal static JsonElement Handshake(int port, string profile)
+    internal static JsonElement Handshake(int port, string profile, Version expected)
     {
         var receipt = "r" + Guid.NewGuid().ToString("N");
         var response = RuntimeNet.Call(port, new { APIFunc = "RST_Runtime", protocol = 2, action = "status", token = receipt });
         if (!response.TryGetProperty("protocol", out var protocol) || protocol.GetInt32() != 2 ||
             !response.TryGetProperty("token", out var token) || token.GetString() != receipt ||
-            !response.TryGetProperty("adapterBuild", out var build) || build.GetString() != Build ||
+            !response.TryGetProperty("adapterBuild", out var build) || build.GetString() != expected.Build ||
             !response.TryGetProperty("profileDirectory", out var path) || !string.Equals(
                 Path.TrimEndingDirectorySeparator(Path.GetFullPath(path.GetString()!)), profile, StringComparison.OrdinalIgnoreCase) ||
             !response.TryGetProperty("state", out var state) || state.GetString() is not ("playing" or "not_playing"))
@@ -98,6 +113,10 @@ internal static class RuntimeAdapter
 
 public sealed partial class WorkbenchSession
 {
+    private RuntimeAdapter.Version? activeAdapter;
+    private RuntimeAdapter.Version Adapter => activeAdapter ??= Managed is null
+        ? RuntimeAdapter.Current : RuntimeAdapter.ForProfile(Managed.ProfileDirectory);
+
     internal Task<object> RuntimeSetup(string action, int processId, CancellationToken ct, int? port = null)
     {
         if (action is not ("status" or "install" or "enable" or "configure")) throw new ArgumentException("action must be status, install, enable or configure.");
@@ -170,7 +189,7 @@ public sealed partial class WorkbenchSession
         var native = (NativeRuntimeSetup)NativeWorkbench.Execute(process, token, runtimeSetup: false);
         var target = RuntimeAdapter.PathIn(native.ProfileDirectory);
         RuntimeAdapter.CheckPath(target);
-        var installed = File.Exists(target) && RuntimeAdapter.Hash(target) == RuntimeAdapter.InstalledHash;
+        var installed = File.Exists(target) && RuntimeAdapter.Hash(target) == Adapter.InstalledHash;
         var configuredPort = configuration.Workbench!.RuntimePort;
         if (action == "configure" && configuredPort != port)
             throw new InvalidOperationException("Set workbench.runtimePort to the deliberately requested port before configuring Workbench. Nothing changed.");
@@ -180,7 +199,11 @@ public sealed partial class WorkbenchSession
         var changed = false;
         var wasEnabled = native.Enabled;
         var previousPort = native.Port;
-        if (action == "install") changed = RuntimeAdapter.Install(native.ProfileDirectory);
+        if (action == "install")
+        {
+            changed = RuntimeAdapter.Install(native.ProfileDirectory);
+            activeAdapter = RuntimeAdapter.Current;
+        }
         if (action != "status") native = (NativeRuntimeSetup)NativeWorkbench.Execute(process, token, runtimeSetup: true, runtimePort: port);
         var needsReload = action == "install";
         if (needsReload && !changed)
@@ -188,7 +211,7 @@ public sealed partial class WorkbenchSession
             try
             {
                 RuntimeNet.VerifyListener(native.Port, process.Id);
-                RuntimeAdapter.Handshake(native.Port, native.ProfileDirectory);
+                RuntimeAdapter.Handshake(native.Port, native.ProfileDirectory, Adapter);
                 needsReload = false;
             }
             catch (InvalidOperationException) { /* Current source is present but not confirmed loaded; explicit install reloads it. */ }
@@ -214,12 +237,12 @@ public sealed partial class WorkbenchSession
             if (!builtin.Value.GetProperty("IsRunning").GetBoolean() || !builtin.Value.GetProperty("ScriptsCompiled").GetBoolean())
                 throw new InvalidOperationException("Workbench is not running with successfully compiled scripts.");
             if (!installed) throw new InvalidOperationException("Current profile adapter is missing or differs from this server. Run install.");
-            adapter = RuntimeAdapter.Handshake(native.Port, native.ProfileDirectory);
+            adapter = RuntimeAdapter.Handshake(native.Port, native.ProfileDirectory, Adapter);
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { problem = ex.Message; }
         var ready = native.Enabled && installed && configuredPort == native.Port && adapter is not null;
         return new { state = ready ? "ready" : "not_ready", processId, profileDirectory = native.ProfileDirectory,
-            adapterPath = target, adapterBuild = RuntimeAdapter.Build, installedSha256 = RuntimeAdapter.InstalledHash,
+            adapterPath = target, adapterBuild = Adapter.Build, installedSha256 = Adapter.InstalledHash, importAvailable = Adapter == RuntimeAdapter.Current,
             changed, settingsChanged = wasEnabled != native.Enabled || previousPort != native.Port, previousPort, reloaded = needsReload, installed, wasEnabled, enabled = native.Enabled, port = native.Port, configuredPort, listener, builtin, adapter, problem,
             scope = "Readiness requires the current profile file, enabled engine setting, selected-process listener, successful compilation and matching live adapter handshake. NET API may listen on all interfaces; client requests use loopback. No alternate port or executor." };
     }
