@@ -11,7 +11,7 @@ namespace ReforgerMcp;
 internal sealed class ServerConsole
 {
     private const string Server = "ArmaReforgerServerDiag";
-    private const int Hide = 0, ShowWithoutFocus = 8;
+    private const int ShowWithoutFocus = 8;
     private const uint CloseMessage = 0x10;
     private static readonly TimeSpan TitleWait = TimeSpan.FromSeconds(2), Recent = TimeSpan.FromSeconds(5);
     private readonly HashSet<nint> hidden = [], other = [];
@@ -38,12 +38,12 @@ internal sealed class ServerConsole
         else if (!CaptureNative.IsWindowVisible(window)) return;
         else if (hidden.Contains(window) || named && StartedByWorkbench(null))
         {
-            ShowWindow(window, Hide);
+            GameWindows.Hide(window);
             hidden.Add(window);
         }
         else if (shown && !named && StartedByWorkbench(Recent)) // The title comes a moment later.
         {
-            ShowWindow(window, Hide);
+            GameWindows.Hide(window);
             waiting[window] = Stopwatch.GetTimestamp();
         }
     }

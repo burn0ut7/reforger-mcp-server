@@ -50,20 +50,21 @@ internal static partial class NativeWorkbench
     internal sealed class VerificationScope : IDisposable
     {
         private readonly Dictionary<string, FileStream> files = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> hashes = new(StringComparer.OrdinalIgnoreCase);
+        // The file stays open without write access for others, so its hash stays valid.
+        internal string Hash(string path)
+        {
+            if (hashes.TryGetValue(path, out var known)) return known;
+            var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            files.Add(path, file);
+            return hashes[path] = Convert.ToHexString(SHA256.HashData(file));
+        }
         internal void Verify(string path, string hash)
         {
-            var key = path + "|" + hash;
-            if (files.ContainsKey(key)) return;
-            var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            try
-            {
-                if (!Convert.ToHexString(SHA256.HashData(file)).Equals(hash, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("Unsupported native Workbench binary; reanalyze the isolated profile: " + path);
-                files.Add(key, file);
-            }
-            catch { file.Dispose(); throw; }
+            if (!Hash(path).Equals(hash, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Unsupported native Workbench binary; reanalyze the isolated profile: " + path);
         }
-        public void Dispose() { foreach (var file in files.Values) file.Dispose(); files.Clear(); }
+        public void Dispose() { foreach (var file in files.Values) file.Dispose(); files.Clear(); hashes.Clear(); }
     }
     public static object Execute(Process process, CancellationToken ct, string? world = null, UiCommand? ui = null, string? play = null, PluginCommand? plugin = null, VerificationScope? verification = null, EntityCommand? entity = null, ChildPrefabCommand? childPrefab = null, bool projectContext = false, bool? runtimeSetup = null, bool? resourceLeakAssertion = null, ChoicesCommand? choices = null, int? runtimePort = null, bool? scriptAuthorization = null, ExtensionCommand? extension = null)
     {

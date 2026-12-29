@@ -11,8 +11,8 @@ namespace ReforgerMcp;
 // so new process IDs are listed about 60 times a second, which takes 0.04 ms each.
 // Error dialogs: a diagnostic build stops behind a modal dialog on every script error, so clients time out and a test
 // never ends. EarlyNoThrow turns them off in every server and client; one that opens all the same is closed. In Workbench
-// they cannot be turned off beforehand, so the first one of a Play is hidden and answered with "Ignore All", which lasts
-// until Play stops. The engine has already written the error to console.log when the dialog opens.
+// they cannot be turned off beforehand, so the first one of a Play stays hidden and is answered with "Ignore All", which
+// lasts until Play stops. The engine has already written the error to console.log when the dialog opens.
 // Mouse: a client confines the cursor to its window while it believes it is active, which can be wrong. GameMouse takes
 // that ability away while the client starts and lets its window open behind the others, where no click lands on it.
 internal sealed class GameWindows(Configuration configuration, ILogger<GameWindows> logger) : BackgroundService
@@ -25,8 +25,8 @@ internal sealed class GameWindows(Configuration configuration, ILogger<GameWindo
     private const uint ProcessCheckMilliseconds = 15;
     private const int ClipInset = 10; // The engine confines the cursor to its client area less this margin.
     private const nint Bottom = 1;
-    private const int Style = -16, ExtendedStyle = -20, Caption = 0xC00000, Child = 0x40000000, Layered = 0x80000, ClickThrough = 0x20;
-    private const uint UseAlpha = 2;
+    private const int Style = -16, Caption = 0xC00000, Child = 0x40000000, ShowWithoutFocus = 8;
+    private const uint HideAtOnce = 0x497; // Hide without size, place, order, activation and without asking the window.
     private const string ScriptException = "Virtual machine exception";
     private static readonly string[] Titles = [ScriptException, "We have Error() Check stated Line!"], StartTitles = ["Missing Addon", "Engine error"];
 
@@ -63,8 +63,9 @@ internal sealed class GameWindows(Configuration configuration, ILogger<GameWindo
         {
             if (objectId != 0) return;
             if (type is ObjectShown or ObjectNamed) consoles.Changed(window, type == ObjectShown);
-            if (type is ObjectCreated or ObjectShown) HideSplash(window, type == ObjectShown);
-            if (IsEditorException(window)) { MakeInvisible(window); if (type == ObjectShown) _ = IgnoreAll(window, ct); return; }
+            if (type == ObjectShown) HideLoading(window);
+            // In an editor that a chat opened this dialog is never shown, only created and named.
+            if (IsEditorException(window)) { if (type == ObjectShown) Hide(window); _ = IgnoreAll(window, ct); return; }
             if (type == ObjectCreated) FreeMouse(window);
             else if (type != ObjectShown) return;
             else if (IsErrorDialog(window)) _ = Answer(window, ct);
@@ -73,7 +74,17 @@ internal sealed class GameWindows(Configuration configuration, ILogger<GameWindo
         var hook = SetWinEventHook(ObjectCreated, ObjectShown, 0, handler, 0, 0, OutOfContext | SkipOwnProcess);
         var names = SetWinEventHook(ObjectNamed, ObjectNamed, 0, handler, 0, 0, OutOfContext | SkipOwnProcess);
         if (hook == 0 || names == 0) throw new InvalidOperationException("Window events unavailable.");
-        EnumWindows((window, unused) => { if (IsWindowVisible(window)) { consoles.Existing(window); if (IsErrorDialog(window)) _ = Answer(window, ct); else if (IsEditorException(window)) { MakeInvisible(window); _ = IgnoreAll(window, ct); } else { FreeMouse(window); MoveBack(window); } } return true; }, 0);
+        EnumWindows((window, unused) =>
+        {
+            if (IsEditorException(window)) { if (IsWindowVisible(window)) Hide(window); _ = IgnoreAll(window, ct); }
+            else if (IsWindowVisible(window))
+            {
+                consoles.Existing(window);
+                HideLoading(window);
+                if (IsErrorDialog(window)) _ = Answer(window, ct); else { FreeMouse(window); MoveBack(window); }
+            }
+            return true;
+        }, 0);
         var known = new HashSet<int>();
         var starting = new Dictionary<int, int>();
         var quiet = new HashSet<int>();
@@ -138,31 +149,43 @@ internal sealed class GameWindows(Configuration configuration, ILogger<GameWindo
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { logger.LogWarning(ex, "A test client can still take the mouse."); }
     }
 
-    // The splash screen of any Workbench, also one the user opened: transparent before it is drawn, then hidden.
-    // The window calls suffice, so an editor that is not ours is not changed otherwise.
-    private static void HideSplash(nint window, bool shown)
+    // At once, also while the program is busy: ShowWindowAsync and style changes wait until it answers.
+    internal static void Hide(nint window) => Task.Run(() => SetWindowPos(window, Bottom, 0, 0, 0, 0, HideAtOnce));
+
+    // Splash, progress and notice windows of an editor without the hook of NativeWorkbench.Focus.cs, such as one that an
+    // earlier server version opened. In an editor of the user only the splash screen.
+    private static void HideLoading(nint window)
     {
-        if (!Text(window, GetClassName).StartsWith("Qt", StringComparison.Ordinal) || Text(window, CaptureNative.GetWindowText) != "Arma Reforger Workbench") return;
+        var type = Text(window, GetClassName);
+        var tool = type.Contains("QWindowToolSave", StringComparison.Ordinal);
+        if (!type.StartsWith("Qt", StringComparison.Ordinal) || !tool && !type.Contains("QWindowIcon", StringComparison.Ordinal)) return;
+        var title = Text(window, CaptureNative.GetWindowText);
+        if (title is not ("Arma Reforger Workbench" or "Form")) return;
         var style = GetWindowLong(window, Style);
-        if ((style & Caption) == Caption || (style & Child) != 0) return;
+        if ((style & Child) != 0) return;
+        var caption = (style & Caption) == Caption;
+        if (caption && !tool && title != "Form") return; // A message box, or the companion of the progress form, which is outside the screen.
         CaptureNative.GetWindowThreadProcessId(window, out var id);
-        try { using var process = Process.GetProcessById((int)id); if (process.ProcessName != "ArmaReforgerWorkbenchSteamDiag") return; }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return; }
-        var opened = false; // Once the main window is open, windows without a caption are menus and tips.
-        EnumWindows((other, unused) =>
+        try
         {
-            CaptureNative.GetWindowThreadProcessId(other, out var owner);
-            return !(opened = owner == id && IsWindowVisible(other) && Text(other, CaptureNative.GetWindowText).StartsWith("Enfusion Workbench", StringComparison.Ordinal));
-        }, 0);
-        if (opened) return;
-        MakeInvisible(window);
-        if (shown) ShowWindowAsync(window, 0);
+            using var process = Process.GetProcessById((int)id);
+            if (process.ProcessName != "ArmaReforgerWorkbenchSteamDiag") return;
+            if (!NativeWorkbench.IsNamedInstance(process) && (caption || HasMainWindow(id))) return;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { return; }
+        Hide(window);
     }
 
-    private static void MakeInvisible(nint window)
+    // Once it is open, windows without a caption are menus and tips.
+    private static bool HasMainWindow(uint id)
     {
-        SetWindowLong(window, ExtendedStyle, GetWindowLong(window, ExtendedStyle) | Layered | ClickThrough);
-        SetLayeredWindowAttributes(window, 0, 0, UseAlpha);
+        var found = false;
+        EnumWindows((window, unused) =>
+        {
+            CaptureNative.GetWindowThreadProcessId(window, out var owner);
+            return !(found = owner == id && IsWindowVisible(window) && Text(window, CaptureNative.GetWindowText).StartsWith("Enfusion Workbench", StringComparison.Ordinal));
+        }, 0);
+        return found;
     }
 
     // Workbench draws this one itself, with buttons that only accessibility can press.
@@ -174,21 +197,26 @@ internal sealed class GameWindows(Configuration configuration, ILogger<GameWindo
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return false; }
     }
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<nint, bool> answering = new();
+
     private async Task IgnoreAll(nint window, CancellationToken ct)
     {
+        if (!answering.TryAdd(window, true)) return;
         try
         {
-            for (var attempt = 0; attempt < 50; attempt++)
+            var pressed = false;
+            for (var attempt = 0; attempt < 100; attempt++)
             {
-                await Task.Delay(attempt == 0 ? 1 : 100, ct); // The buttons can come after the window.
-                if (!IsWindowVisible(window)) return;
-                try { if (ClickButton(window, "Ignore All")) continue; }
+                await Task.Delay(attempt == 0 ? 1 : attempt < 20 ? 10 : 100, ct); // The buttons can come after the window.
+                if (!IsWindow(window)) return;
+                try { if (ClickButton(window, "Ignore All")) { pressed = true; await Task.Delay(100, ct); } }
                 catch (Exception ex) when (ex is ElementNotAvailableException or COMException or InvalidOperationException) { }
             }
-            SetWindowLong(window, ExtendedStyle, GetWindowLong(window, ExtendedStyle) & ~(Layered | ClickThrough)); // Someone has to answer it.
-            logger.LogWarning("A script exception dialog of Workbench did not close.");
+            ShowWindowAsync(window, ShowWithoutFocus); // Someone has to answer it.
+            logger.LogWarning("A script exception dialog of Workbench did not close{Pressed}.", pressed ? " although its button was pressed" : "");
         }
         catch (OperationCanceledException) { }
+        finally { answering.TryRemove(window, out _); }
     }
 
     // By messages to the window: the mouse stays where it is, and accessibility needs 2 seconds for the same click.
@@ -253,7 +281,7 @@ internal sealed class GameWindows(Configuration configuration, ILogger<GameWindo
     {
         try
         {
-            ShowWindowAsync(window, 0); // Out of sight at once.
+            Hide(window);
             CaptureNative.GetWindowThreadProcessId(window, out var id);
             try { using var process = Process.GetProcessById((int)id); if (EarlyNoThrow.IsGame(process.ProcessName)) EarlyNoThrow.Set(process); } // The last one.
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
@@ -297,8 +325,7 @@ internal sealed class GameWindows(Configuration configuration, ILogger<GameWindo
     [StructLayout(LayoutKind.Sequential)] private struct Rectangle { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, nint value);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(nint window, int index);
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] private static extern int SetWindowLong(nint window, int index, int value);
-    [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(nint window, uint key, byte alpha, uint flags);
+    [DllImport("user32.dll")] private static extern bool IsWindow(nint window);
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint window, int command);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
     [DllImport("user32.dll")] private static extern bool ClipCursor(nint area);

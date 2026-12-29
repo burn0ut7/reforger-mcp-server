@@ -20,14 +20,15 @@ internal static partial class NativeWorkbench
     // A dedicated server is a console program; started from the editor it would open a console window in front.
     internal const int ServerKind = 13;
     internal const int CursorKind = 8; // The stubs that follow the eight focus stubs, in the order above.
+    private const string PlatformHash = "12577a7c4f2230bbea53f279573d7e3d1a08d631197855481e1e1580f61bb877";
     private const string CursorHash = "a81dd4ca52ebbca584d56fe4968c4a12f2f80f2ac7a0c0a176b68ea23294c9b6";
-    private static readonly string[] WindowFunctions = ["IsWindowVisible", "InternalGetWindowText", "GetWindowLongW", "GetWindowRect", "SetWindowPos"];
+    private static readonly string[] WindowFunctions = ["IsWindowVisible", "InternalGetWindowText", "GetWindowLongW", "GetWindowRect", "SetWindowPos", "GetClassNameW", "GetSystemMetrics"];
     private const int FocusStride = 512, FocusAllocation = 8192, ShowWindowIndex = 6, WindowStub = 6144, WindowStubSize = 1024;
     private static readonly byte[] FocusMagic = Encoding.ASCII.GetBytes("RSTFOC01");
 
     // Import slots are the discovery anchor across MCP restarts. Published code,
     // unwind tables and counters live until Workbench exits, even when disabled.
-    internal static object FocusPolicy(Process process, string action)
+    internal static object FocusPolicy(Process process, string action, VerificationScope? verified = null)
     {
         if (action is not ("ensure" or "status" or "enable" or "disable"))
             throw new ArgumentException("action must be status, enable or disable.");
@@ -37,37 +38,53 @@ internal static partial class NativeWorkbench
         if (!acquired) throw new WorkbenchBusyException("Background focus policy is being updated.");
         try
         {
-            var focus = FocusPolicyCore(process, action, "qwindows.dll", "12577a7c4f2230bbea53f279573d7e3d1a08d631197855481e1e1580f61bb877", FocusImports, 0);
+            var focus = FocusPolicyCore(process, action, "qwindows.dll", PlatformHash, FocusImports, 0, verified);
             // Separate, so that an editor with only the focus hooks of an earlier version gets this one too.
             object cursor;
-            try { cursor = FocusPolicyCore(process, action, process.MainModule!.ModuleName, CursorHash, CursorImports, CursorKind); }
+            try { cursor = FocusPolicyCore(process, action, process.MainModule!.ModuleName, CursorHash, CursorImports, CursorKind, verified); }
             catch (Exception ex) when (ex is not WorkbenchBusyException) { cursor = new { state = "unavailable", reason = ex.Message }; }
             return new { focus.state, focus.processId, focus.suppressedCalls, cursor, focus.scope, focus.limits };
         }
         finally { mutex.ReleaseMutex(); }
     }
 
-    // Installs the policy while an editor that was just launched is still loading, before its first window.
-    internal static async Task PrepareLaunch(int processId)
+    // Reads the files that the policy verifies, so that this does not take time while the editor opens its first window.
+    internal static VerificationScope VerifyBeforeLaunch(string executable)
     {
-        for (var attempt = 0; attempt < 400; attempt++)
+        var verified = new VerificationScope();
+        try
+        {
+            verified.Hash(executable);
+            verified.Hash(Path.Combine(Path.GetDirectoryName(executable)!, "platforms", "qwindows.dll"));
+            verified.Hash(Path.Combine(Environment.SystemDirectory, "apphelp.dll"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // Reported when the policy is installed.
+        return verified;
+    }
+
+    // Installs the policy while an editor that was just launched is still loading, before its first window.
+    internal static async Task PrepareLaunch(int processId, VerificationScope verified)
+    {
+        using var files = verified;
+        for (var started = Stopwatch.StartNew(); started.Elapsed < TimeSpan.FromSeconds(10);)
         {
             try
             {
                 using var process = Process.GetProcessById(processId);
                 if (process.HasExited) return;
-                if (FocusPolicy(process, "ensure") is not null) return;
+                if (FocusPolicy(process, "ensure", verified) is not null) return;
             }
             catch (ArgumentException) { return; }
             // Not loaded far enough. If it never works, the first editor call reports why.
             catch (Exception ex) when (ex is InvalidOperationException or WorkbenchBusyException or System.ComponentModel.Win32Exception) { }
-            await Task.Delay(25);
+            await Task.Delay(1);
         }
     }
 
-    private static FocusState FocusPolicyCore(Process process, string action, string module, string hash, (string Name, int Rva)[] imports, int kind)
+    private static FocusState FocusPolicyCore(Process process, string action, string module, string hash, (string Name, int Rva)[] imports, int kind, VerificationScope? verified = null)
     {
-        using var verification = new VerificationScope();
+        using var own = verified is null ? new VerificationScope() : null;
+        var verification = verified ?? own!;
         _ = Profile(process.MainModule!.FileName, verification);
         var owner = process.Modules.Cast<ProcessModule>().SingleOrDefault(m => string.Equals(m.ModuleName, module, StringComparison.OrdinalIgnoreCase))
             ?? throw new WorkbenchBusyException("Waiting for the Workbench Windows platform module.");
@@ -261,8 +278,9 @@ internal static partial class NativeWorkbench
         void Handle() => e.B(0x48, 0x8b, 0x8c, 0x24, 0x80, 0, 0, 0); // mov rcx,[rsp+80h]
         if (index == ShowWindowIndex && window is not null)
         {
-            // An editor that a chat opened never shows its loading windows: the splash screen, and the progress
-            // form ("Form") with its small companion during a script reload. Titles are read without a message.
+            // An editor that a chat opened never shows its loading windows: the splash screen, the progress form
+            // ("Form") with its small companion during a script reload, and its notices. Nor the dialog of a script
+            // exception, which GameWindows answers. Titles are read without a message.
             e.B(0x80, 0x78, 11, 0); e.J(0x84, "general");
             foreach (var command in new byte[] { 0, 2, 6, 7, 11 }) { e.B(0x83, 0xfa, command); e.J(0x84, "general"); }
             e.B(0x48, 0x89, 0x8c, 0x24, 0x80, 0, 0, 0);
@@ -273,14 +291,25 @@ internal static partial class NativeWorkbench
             e.B(0x48, 0xb9); e.B(Encoding.Unicode.GetBytes("Form")); e.B(0x48, 0x39, 0xc8); e.J(0x85, "titled");
             e.B(0x66, 0x83, 0x7c, 0x24, 0x48, 0); e.J(0x84, "hide");
             e.Label("titled");
+            e.B(0x48, 0xb9); e.B(Encoding.Unicode.GetBytes("Virt")); e.B(0x48, 0x39, 0xc8); e.J(0x85, "no exception");
+            e.B(0x48, 0xb9); e.B(Encoding.Unicode.GetBytes("ual ")); e.B(0x48, 0x39, 0x4c, 0x24, 0x48); e.J(0x84, "hide");
+            e.Label("no exception");
             e.B(0x48, 0xb9); e.B(Encoding.Unicode.GetBytes("Arma")); e.B(0x48, 0x39, 0xc8); e.J(0x85, "main");
             Handle(); e.B(0xba, 0xf0, 0xff, 0xff, 0xff); Window(2); // GetWindowLongW(hwnd, GWL_STYLE)
             e.B(0x25, 0, 0, 0xc0, 0, 0x3d, 0, 0, 0xc0, 0); e.J(0x84, "caption");
-            // Without a caption: the splash screen, but only before the main window; later it can be a menu.
-            e.B(0x48, 0xb9); e.Q(data); e.B(0x80, 0x79, 12, 0); e.J(0x84, "hide"); e.J(0x84, "general", true);
+            // Without a caption: the splash screen before the main window; later a notice, or a menu that must open.
+            e.B(0x48, 0xb9); e.Q(data); e.B(0x80, 0x79, 12, 0); e.J(0x84, "hide");
+            Handle(); e.B(0x48, 0x8d, 0x54, 0x24, 0x40, 0x41, 0xb8, 24, 0, 0, 0); Window(5); // GetClassNameW(hwnd, rsp+40h, 24)
+            e.B(0x83, 0xf8, 23); e.J(0x85, "general"); // "Qt683QWindowToolSaveBits", cut at 23 characters
+            e.B(0x48, 0xb9); e.B(Encoding.Unicode.GetBytes("Tool")); e.B(0x48, 0x39, 0x4c, 0x24, 0x58); e.J(0x85, "general");
+            e.B(0x48, 0xb9); e.B(Encoding.Unicode.GetBytes("Save")); e.B(0x48, 0x39, 0x4c, 0x24, 0x60); e.J(0x84, "hide");
+            e.J(0x84, "general", true);
             e.Label("caption");
             Handle(); e.B(0x48, 0x8d, 0x54, 0x24, 0x60); Window(3); // GetWindowRect(hwnd, rsp+60h)
-            e.B(0x8b, 0x44, 0x24, 0x68, 0x2b, 0x44, 0x24, 0x60, 0x3d, 170, 0, 0, 0); e.J(0x8e, "hide");
+            e.B(0x8b, 0x44, 0x24, 0x68, 0x2b, 0x44, 0x24, 0x60, 0x89, 0x44, 0x24, 0x40); // width
+            // The companion is as narrow as Windows allows, which depends on the display scaling; a message box is wider.
+            e.B(0xb9, 28, 0, 0, 0); Window(6); // GetSystemMetrics(SM_CXMIN)
+            e.B(0x39, 0x44, 0x24, 0x40); e.J(0x8e, "hide"); // cmp [rsp+40h],eax
             e.J(0x84, "general", true);
             e.Label("hide");
             e.B(0x48, 0xb8); e.Q(data + 16 + (counter ?? index) * 8); e.B(0xf0, 0x48, 0xff, 0x00);

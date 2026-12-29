@@ -68,18 +68,20 @@ try
     Check(observed[5] == 4, "missing command line passed");
     // An editor that a chat opened: loading windows stay hidden, other new windows open behind the rest.
     {
-        var visible = 0; var title = ""; var style = 0; var width = 0; long[] placed = [];
+        var visible = 0; var title = ""; var type = ""; var style = 0; var width = 0; var narrowest = 136; long[] placed = [];
         One isVisible = _ => visible;
-        Text text = (_, buffer, size) =>
+        int Copy(string value, nint buffer, int size)
         {
-            var part = title[..Math.Min(title.Length, size - 1)];
+            var part = value[..Math.Min(value.Length, size - 1)];
             Marshal.Copy((part + "\0").ToCharArray(), 0, buffer, part.Length + 1);
             return part.Length;
-        };
+        }
+        Text text = (_, buffer, size) => Copy(title, buffer, size), className = (_, buffer, size) => Copy(type, buffer, size);
+        One metric = index => index == 28 ? narrowest : 0;
         Two windowStyle = (_, index) => (int)index == -16 ? style : 0;
         Two rectangle = (_, r) => { Marshal.Copy(new[] { 100, 100, 100 + width, 300 }, 0, r, 4); return 1; };
         Seven place = (a, b, c, d, e, f, g) => { placed = [a, b, c, d, e, f, g]; return 1; };
-        var window = Stub<Two>(6, two, isVisible, text, windowStyle, rectangle, place);
+        var window = Stub<Two>(6, two, isVisible, text, windowStyle, rectangle, place, className, metric);
         const int caption = 0x16cc0000, borderless = 0x16000000;
         foregroundPid = 999;
         bool Hidden(string name, int s, int w) { (title, style, width, placed, calls) = (name, s, w, [], 0); return window(456, 5) == 0 && calls == 0 && placed.Length == 0; }
@@ -89,7 +91,17 @@ try
         Marshal.WriteByte(data, 11, 1);
         Check(Hidden("Arma Reforger Workbench", borderless, 812), "splash screen hidden");
         Check(Behind("Enfusion Workbench - Sample", caption, 2572), "main window opens behind the others");
-        Check(Behind("Arma Reforger Workbench", borderless, 254), "later window without a caption is no splash screen");
+        type = "Qt683QWindowPopupSaveBits";
+        Check(Behind("Arma Reforger Workbench", borderless, 254), "menu is shown");
+        type = "Qt683QWindowToolTipSaveBits";
+        Check(Behind("Arma Reforger Workbench", borderless, 254), "tip is shown");
+        type = "Qt683QWindowToolSaveBits";
+        Check(Hidden("Arma Reforger Workbench", borderless, 254), "notice hidden");
+        Check(Hidden("Virtual machine exception", caption, 700), "script exception hidden");
+        Check(Behind("Virtualization", caption, 700), "similar title is shown");
+        narrowest = 198;
+        Check(Hidden("Arma Reforger Workbench", caption, 198) && Behind("Arma Reforger Workbench", caption, 300), "progress companion is found on a scaled display");
+        narrowest = 136;
         Check(Hidden("Form", caption, 735) && Hidden("Arma Reforger Workbench", caption, 136), "script reload progress hidden");
         Check(Behind("Formation", caption, 735) && Behind("Arma Reforger Workbench", caption, 500) && Behind("", caption, 500), "other windows are shown");
         foregroundPid = 100;
@@ -103,7 +115,7 @@ try
         Marshal.WriteByte(data, 8, 0);
         Check(window(456, 5) == 77 && observed.SequenceEqual(new long[] { 456, 5 }) && placed.Length == 0, "disabled policy shows everything");
         Marshal.WriteByte(data, 8, 1); Marshal.WriteByte(data, 11, 0); Marshal.WriteByte(data, 12, 0);
-        GC.KeepAlive(isVisible); GC.KeepAlive(text); GC.KeepAlive(windowStyle); GC.KeepAlive(rectangle); GC.KeepAlive(place);
+        GC.KeepAlive(isVisible); GC.KeepAlive(text); GC.KeepAlive(className); GC.KeepAlive(metric); GC.KeepAlive(windowStyle); GC.KeepAlive(rectangle); GC.KeepAlive(place);
     }
     var show = Stub<Two>(6, two);
     foreach (var command in new[] { 1, 3, 5, 9, 10 })

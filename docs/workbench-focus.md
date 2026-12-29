@@ -30,11 +30,20 @@ installed separately, so an editor that has only the Qt hooks of an earlier serv
 unknown Workbench build leaves only this part `unavailable`.
 
 An editor that a chat opened (a named instance, or its profile in `workbench-instances`) also keeps its loading windows
-to itself. The `ShowWindow` wrapper does not show the splash screen or the progress windows of a script reload, and
-places every other new window behind the others while another program is in front. It recognizes them by title, caption
-and size: no caption and "Arma Reforger Workbench" before the main window, "Form", and a companion up to 170 pixels wide.
-For any other editor, `GameWindows.cs` makes the splash screen transparent when it is created and hides it when it is
-shown, with window calls only. Everything else in editors the user opened is as before.
+to itself. The `ShowWindow` wrapper never shows these, so they are not drawn for even one frame, and it places every
+other new window behind the others while another program is in front:
+
+| Window | Recognized by |
+|---|---|
+| Splash screen | "Arma Reforger Workbench", no caption, before the main window |
+| Progress of a script reload | "Form", and a companion as narrow as Windows allows (`SM_CXMIN`) |
+| Notices | "Arma Reforger Workbench", no caption, class `...QWindowToolSaveBits`; menus and tips have other classes |
+| Script exception in Play | "Virtual machine exception"; `GameWindows.cs` presses its `Ignore All` while it is hidden |
+
+The wrapper must be in place before the splash screen, so the files it verifies are read before Workbench starts.
+In an editor without this wrapper, `GameWindows.cs` hides the same windows when they are shown, in an editor the user
+opened only the splash screen and the exception. It calls `SetWindowPos` with `SWP_NOSENDCHANGING`: that takes effect
+within milliseconds, while `ShowWindowAsync` and style changes wait until a loading editor answers, which took seconds.
 
 The sixth import is `CreateProcessA` (`0x2be05b0`): the dedicated server starts without a console window. See
 [Focus and mouse](workbench-multiplayer.md#focus-and-mouse).

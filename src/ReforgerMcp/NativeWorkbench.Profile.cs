@@ -77,10 +77,7 @@ internal static partial class NativeWorkbench
     private static MaintenanceProfile Profile(string path, VerificationScope verification)
     {
         // Hold the same no-write/no-delete lease throughout selection and dispatch.
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var profile = MaintenanceProfile.FromHash(Convert.ToHexString(SHA256.HashData(file)));
-        verification.Verify(path, profile.Hash);
-        return profile;
+        return MaintenanceProfile.FromHash(verification.Hash(path));
     }
 }
 

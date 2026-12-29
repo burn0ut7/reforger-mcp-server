@@ -159,8 +159,9 @@ public sealed class Workbench(Configuration configuration, WorkbenchInstances? m
             arguments = start.ArgumentList.ToArray();
             cancellationToken.ThrowIfCancellationRequested();
             // Once Start is called, never retry or cancel/kill the editor because a client disconnected.
+            var verified = NativeWorkbench.VerifyBeforeLaunch(config.Executable);
             var started = Process.Start(start) ?? throw new InvalidOperationException("Process.Start returned no process. Inspect workbench_status before retrying.");
-            _ = Task.Run(() => NativeWorkbench.PrepareLaunch(started.Id));
+            _ = Task.Run(() => NativeWorkbench.PrepareLaunch(started.Id, verified));
             return started;
         });
         return new
