@@ -12,6 +12,7 @@ internal static partial class GameIsolation
 
     internal static string Apply(string parameters, ManagedInstance instance, string profile, string? option, int port, string? editorAddons = null)
     {
+        VisibleServer.CheckArguments(parameters);
         var own = Managed().Replace(parameters, "").Trim();
         // The stock plugins pass the editor's folders without quotes, so a path with a space ends early and the game
         // stops at a "Missing Addon" dialog. Saved settings can also lack the folder of a new project.
@@ -26,6 +27,7 @@ internal static partial class GameIsolation
     // For editors without a name, whose other launch settings stay as they are.
     internal static string Quiet(string parameters, bool client)
     {
+        VisibleServer.CheckArguments(parameters);
         var present = parameters.Split(' ');
         var added = (client ? GameWindows.NoThrow + " " + GameWindows.Background : GameWindows.NoThrow).Split(' ').Except(present, StringComparer.OrdinalIgnoreCase);
         return string.Join(' ', added.Prepend(parameters)).Trim();

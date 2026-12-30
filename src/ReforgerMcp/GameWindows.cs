@@ -13,8 +13,8 @@ namespace ReforgerMcp;
 // never ends. EarlyNoThrow turns them off in every server and client; one that opens all the same is closed. In Workbench
 // they cannot be turned off beforehand, so the first one of a Play stays hidden and is answered with "Ignore All", which
 // lasts until Play stops. The engine has already written the error to console.log when the dialog opens.
-// Mouse: a client confines the cursor to its window while it believes it is active, which can be wrong. GameMouse takes
-// that ability away while the client starts and lets its window open behind the others, where no click lands on it.
+// Mouse: a client confines the cursor to its window while it believes it is active, which can be wrong. GameMouse
+// requires a foreground click for capture and keeps newly launched clients behind other windows.
 internal sealed class GameWindows(Configuration configuration, WorkbenchInstances instances, ILogger<GameWindows> logger) : BackgroundService
 {
     internal const string NoThrow = "-nothrow";
@@ -58,11 +58,9 @@ internal sealed class GameWindows(Configuration configuration, WorkbenchInstance
     private void Listen(CancellationToken ct)
     {
         Locate();
-        var consoles = new ServerConsole();
         WinEvent handler = (_, type, window, objectId, _, _, _) =>
         {
             if (objectId != 0) return;
-            if (type is ObjectShown or ObjectNamed) consoles.Changed(window, type == ObjectShown);
             if (type is ObjectShown or ObjectNamed) WorkbenchTitles.Changed(window, configuration, instances, logger);
             if (type == ObjectShown) HideLoading(window);
             // In an editor that a chat opened this dialog is never shown, only created and named.
@@ -80,7 +78,6 @@ internal sealed class GameWindows(Configuration configuration, WorkbenchInstance
             if (IsEditorException(window)) { if (IsWindowVisible(window)) Hide(window); _ = IgnoreAll(window, ct); }
             else if (IsWindowVisible(window))
             {
-                consoles.Existing(window);
                 WorkbenchTitles.Changed(window, configuration, instances, logger);
                 HideLoading(window);
                 if (IsErrorDialog(window)) _ = Answer(window, ct); else { FreeMouse(window); MoveBack(window); }
@@ -93,7 +90,6 @@ internal sealed class GameWindows(Configuration configuration, WorkbenchInstance
         var current = new HashSet<int>();
         var starting = new Dictionary<int, int>();
         var quiet = new HashSet<int>();
-        var checks = 0;
         var checking = false;
         TimerCallback prepare = (_, _, _, _) =>
         {
@@ -101,7 +97,6 @@ internal sealed class GameWindows(Configuration configuration, WorkbenchInstance
             checking = true;
             try
             {
-                if (++checks % 64 == 0) consoles.Tick(); // About once a second.
                 if (!EnumProcesses(ids, ids.Length * sizeof(int), out var bytes)) return; // Keep the last good snapshot.
                 current.Clear();
                 foreach (var id in ids.AsSpan(0, bytes / sizeof(int)))
@@ -151,7 +146,7 @@ internal sealed class GameWindows(Configuration configuration, WorkbenchInstance
         try
         {
             using var process = BackgroundClient(window);
-            // A client that was already running may hold the cursor and can no longer release it itself.
+            // Release stale confinement once when attaching to an already running client.
             if (process is not null && GameMouse.Release(process) > 0 && GetClipCursor(out var clip) && ConfinedTo(clip, window)) ClipCursor(0);
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { logger.LogWarning(ex, "A test client can still take the mouse."); }

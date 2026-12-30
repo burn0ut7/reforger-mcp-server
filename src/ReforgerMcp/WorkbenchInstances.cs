@@ -190,7 +190,7 @@ public sealed partial class WorkbenchInstances
             {
                 try
                 {
-                    if (process.HasExited || !string.Equals(process.MainModule?.FileName, workbench.Executable, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (process.HasExited || ScriptWorker.Owns(process) || !string.Equals(process.MainModule?.FileName, workbench.Executable, StringComparison.OrdinalIgnoreCase)) continue;
                     var started = process.StartTime.ToUniversalTime().Ticks;
                     if (workbench.ProcessId is { } pinned && (process.Id != pinned || started != workbench.ProcessStartedUtc?.UtcTicks)) continue;
                     result.Add(Context(process.Id, started));

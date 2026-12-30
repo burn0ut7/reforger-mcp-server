@@ -26,4 +26,4 @@ Binary/unreadable resources remain an explicit coverage boundary. `pak_extract` 
 
 Use `engine_*` when source leaves consequential native behavior unresolved. Run native queries sequentially, poll preparation with `engine_job` until `ready`, and inspect warnings. Combine code pages only with matching `codeSha256`. Decompiled code is inferred implementation evidence, not proof of a callable script API.
 
-Summarize the contract, useful example, required setup and unresolved assumptions. Compile changes, then select proportionate tests; use the [Workbench](workbench-workflow.md) and [UI](ui-workflow.md) guidance when applicable.
+Summarize the contract, useful example, required setup and unresolved assumptions. Use [script checks](script-checks.md) during editing and verify final changes in the actual [Workbench](workbench-workflow.md#compile-and-test). Follow the [UI](ui-workflow.md) guidance when applicable.

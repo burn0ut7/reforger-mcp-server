@@ -55,6 +55,7 @@ public sealed class Workbench(Configuration configuration, WorkbenchInstances? m
         lock (gate)
         {
             var config = configuration.Workbench ?? throw new InvalidOperationException("Workbench is not configured.");
+            if (!Environment.UserInteractive) throw new InvalidOperationException("Workbench needs an interactive desktop.");
             var selectedAddons = ValidateAddons(addons);
             if (string.IsNullOrWhiteSpace(projectPath) || !Path.IsPathFullyQualified(projectPath))
                 throw new ArgumentException("projectPath must be an absolute path to an existing .gproj file.");
@@ -198,6 +199,7 @@ public sealed class Workbench(Configuration configuration, WorkbenchInstances? m
         {
             var config = configuration.Workbench ?? throw new InvalidOperationException("Workbench is not configured.");
             using var process = Process.GetProcessById(processId);
+            if (ScriptWorker.Owns(process)) throw new InvalidOperationException("Release compiler workers through script_workers.");
             if (!process.ProcessName.Equals(Path.GetFileNameWithoutExtension(config.Executable), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Selected PID is not the configured Workbench process name.");
             if (process.HasExited) return new { state = "exited", processId };
@@ -221,7 +223,7 @@ public sealed class Workbench(Configuration configuration, WorkbenchInstances? m
                     var name = process.ProcessName;
                     if (!name.Equals(configuredName, StringComparison.OrdinalIgnoreCase) &&
                         !name.StartsWith("ArmaReforgerWorkbench", StringComparison.OrdinalIgnoreCase)) continue;
-                    if (process.HasExited) continue;
+                    if (process.HasExited || ScriptWorker.Owns(process)) continue;
                     try
                     {
                         result.Add(new(process.Id, process.MainModule?.FileName, process.MainWindowTitle,

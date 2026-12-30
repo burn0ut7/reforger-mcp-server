@@ -24,8 +24,11 @@ Dialogs remain visible to MCP inspection and can still block an operation.
 
 The same policy covers these imports of the Workbench executable: `ClipCursor` (`0x2be9418`), `SetCursorPos` (`0x2be9498`),
 `SetForegroundWindow` (`0x2be9320`), `SetActiveWindow` (`0x2be9330`) and `BringWindowToTop` (`0x2be9348`). While another
-program is in front they do nothing, so starting Play cannot take the mouse. A named editor never confines the mouse, not
-even in front (`state: "always"`). Releasing the mouse always passes. `status` reports it as `cursor`. It is
+program is in front they do nothing, so starting Play cannot take the mouse. In a named editor (`state: "click"`), foreground alone
+does not allow confinement or recentering. Click in the play view. A left or right button held during a foreground
+cursor request lets the game control the mouse until it releases capture, requests cursor control in the background,
+or MCP resets it for a world load, reload or Play transition. Releasing the mouse always passes. Editors already
+running with the earlier cursor hooks use foreground-only protection until their next launch. `status` reports it as `cursor`. It is
 installed separately, so an editor that has only the Qt hooks of an earlier server version receives it too, and an
 unknown Workbench build leaves only this part `unavailable`.
 
@@ -45,7 +48,7 @@ In an editor without this wrapper, `GameWindows.cs` hides the same windows when 
 opened only the splash screen and the exception. It calls `SetWindowPos` with `SWP_NOSENDCHANGING`: that takes effect
 within milliseconds, while `ShowWindowAsync` and style changes wait until a loading editor answers, which took seconds.
 
-The sixth import is `CreateProcessA` (`0x2be05b0`): the dedicated server starts without a console window. See
+Dedicated servers keep their visible console. The previous launch hook is retired when MCP reattaches. See
 [Focus and mouse](workbench-multiplayer.md#focus-and-mouse).
 
 Never pass `-nothrow` to Workbench itself. With it, `Workbench.RunProcess` starts no servers or clients.

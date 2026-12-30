@@ -7,6 +7,15 @@ using ReforgerMcp;
 // and copies started with --idle are the named instances.
 if (args is ["--idle"]) { Thread.Sleep(TimeSpan.FromSeconds(60)); return; }
 
+if (args is ["--console-probe", "two words", "trailing\\", "a\"b"])
+{
+    Environment.ExitCode = Console.IsOutputRedirected || Console.IsErrorRedirected ||
+        Environment.GetEnvironmentVariable("RST_CONSOLE_PROBE") != "ready" ? 1 : 0;
+    Thread.Sleep(300);
+    return;
+}
+if (args.Contains("--console-probe")) { Environment.ExitCode = 2; return; }
+
 var count = 0;
 void Check(bool condition, string name) { if (!condition) throw new Exception("FAIL " + name); count++; Console.WriteLine("PASS " + name); }
 void Reject<T>(Action action, string expected, string name) where T : Exception
@@ -106,6 +115,16 @@ try
         MultiplayerProcess.Option(testArguments, "maxFPS") == "30" && MultiplayerProcess.Option(testArguments, "addr") == "127.0.0.1:2301" && GameProcesses.Role("ArmaReforgerServerDiag", testArguments) == "server",
         "test server uses its own game data, then copies, and caller arguments win over defaults");
 
+    var consoleProbe = new ProcessStartInfo(Environment.ProcessPath!) { WorkingDirectory = root, UseShellExecute = false };
+    consoleProbe.Environment["RST_CONSOLE_PROBE"] = "ready";
+    foreach (var part in new[] { "--console-probe", "two words", "trailing\\", "a\"b" }) consoleProbe.ArgumentList.Add(part);
+    using (var child = VisibleServer.Start(consoleProbe))
+        Check(child.WaitForExit(5000) && child.ExitCode == 0, "separate console has live outputs and preserves arguments and environment");
+    consoleProbe.CreateNoWindow = true;
+    Reject<InvalidOperationException>(() => VisibleServer.Start(consoleProbe), "visible", "refuse hidden server startup");
+    Reject<ArgumentException>(() => GameIsolation.Quiet("-foo -HEADLESS", true), "visible", "reject headless peer");
+    Reject<ArgumentException>(() => GameIsolation.Apply("-silent", sample, "server", null, 2301), "visible", "reject silent multiplayer server");
+    Reject<ArgumentException>(() => TestServer.StartInfo(testConfig, "C:/a.gproj", TestServer.DefaultWorld, ["-noConsole"], 2301, "C:/p"), "visible", "reject console suppression");
     // Reports of finished tests.
     LogEvent Printed(string text, string category = "SCRIPT", string severity = "info") => new(1, category, severity, $"10:00:00.000 {category} {(severity == "error" ? "(E)" : "")}: {text}");
     Check(TestReports.Verdict("MYTEST", Printed("MYTEST PASS hits=3")) == "PASS" && TestReports.Verdict("MYTEST", Printed("MYTEST FAIL no spawn")) == "FAIL" &&
@@ -173,7 +192,6 @@ try
     var crash = Enumerable.Range(0, 3).SelectMany(i => new LogEvent[] { new(10 + i * 4, "SCRIPT", "error", "12:00:0" + i + ".000 SCRIPT (E): Virtual Machine Exception"),
         new(11 + i * 4, "SCRIPT", "error", ""), new(12 + i * 4, "SCRIPT", "error", "Reason: NULL"), new(13 + i * 4, "SCRIPT", "error", "Function: 'F'") });
     Check(new LogEvent(1, "ENGINE", "error", "09:00:00.000 ENGINE    (E): Addon 'Sample' not found").ScriptError && !new LogEvent(1, "ENGINE", "error", "09:00:00.000 ENGINE    (E): File not found").ScriptError, "missing addon is reported with the script errors");
-    Check(ServerConsole.IsServerTitle(@"C:\Program Files (x86)\Steam\ArmaReforgerServerDiag.exe") && !ServerConsole.IsServerTitle("PowerShell"), "a server console is known by its title");
     var noon = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
     double Idle(int call, int kept, int files, int logs) => WorkbenchUse.Idle(noon, noon.AddMinutes(-call), noon.AddMinutes(kept), noon.AddMinutes(-files), noon.AddMinutes(-logs)).TotalMinutes;
     Check(Idle(90, -1, 500, 500) == 90 && Idle(90, 5, 500, 500) == 0 && Idle(90, -1, 20, 500) == 20, "an editor is in use while kept open or while files of its addon change");

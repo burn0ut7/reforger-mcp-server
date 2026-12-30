@@ -107,7 +107,8 @@ internal static partial class NativeWorkbench
         if (profile.Limited && (world is not null && !supportedWorld || ui is not null && !profile.SupportsUi(ui.Action) ||
             entity is not null && !supportedEntity || childPrefab is not null && !supportedChild || choices is not null && !supportedChoices))
             throw new InvalidOperationException("Workbench 1.9 request includes an unported editor capability. No call dispatched.");
-        FocusPolicy(process, "ensure");
+        FocusPolicy(process, "ensure", resetMouse: runReload || world is not null || play is "start" or "stop" || plugin?.Action is "run" or "start_peers",
+            launchingGame: plugin?.Action is "run" or "start_peers");
         var qt = process.Modules.Cast<ProcessModule>().Single(m => m.ModuleName == "Qt6Core.dll");
         CheckHash(qt.FileName, "0cc62e841959fb8f6d366ea116c6f6bbc273e30f0ef90d8aa2e4adeb81fd63f8");
         var hp = N.OpenProcess(0x10047a, false, process.Id);

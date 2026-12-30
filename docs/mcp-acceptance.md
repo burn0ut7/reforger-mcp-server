@@ -8,11 +8,28 @@ Run after starting the intended server package on the configured shared HTTP end
 
 Use a new directory each time. The command connects to the existing authenticated server using the official MCP client; it does not launch a second data-store owner. It builds in a separate directory and never replaces the running server. Tokens are not written into reports.
 
-report.html is the readable tool matrix; report.json is the automation result. Exit 0 means acceptance passed, 1 means a failed probe, contract inventory mismatch or connection error, and 2 means incomplete coverage or unverified deployment identity. Automation must require exit 0 and updateSucceeded=true. Name coverage is compared to an explicit 65-tool inventory: newly advertised or missing tools fail the gate. Saved schemas are evidence, not automatic schema compatibility proof.
+report.html is the readable tool matrix and report.json is the automation result. Exit 0 means acceptance passed, 1 means a failed probe, contract inventory mismatch or connection error, and 2 means incomplete coverage or unverified deployment identity. Automation must require exit 0 and updateSucceeded=true. Newly advertised or missing tools fail the explicit 69-tool inventory check. Saved schemas are evidence for schema review.
 
 The current suite is intentionally an incomplete acceptance gate: it runs safe positive smoke checks for catalogue search/read/extraction (with byte hash verification), log reading, capture (PNG dimensions and ordered timestamps), native analysis queries and Workbench observations. Every other tool remains visible as blocked or not_tested. Passing a smoke check proves only the stated assertion, not all options or all related workflows.
 
 The exact 1.9.0.42 executable has a [versioned profile and focused live evidence](workbench-maintenance-profile.md), including entity/prefab editing, history, dynamic choices, runtime calls and multiplayer. The broad smoke suite does not import those separate receipts and continues to report its own untested workflows; it does not grant full update approval.
+
+## Script checks
+
+The HTTP smoke test reads `script_workers` and checks that both compiler tools are advertised. To test [script checking](../skills/reforger/references/script-checks.md) directly, run the following from the repository root. The first command is offline. The second starts private engine processes for a temporary two-addon fixture using the configured binaries. Neither starts another MCP server.
+
+~~~powershell
+dotnet run --project tests/ScriptChecks -c Release
+dotnet run --project tests/ScriptChecks -c Release -- --live ./configuration.json
+~~~
+
+The live test covers invalid code on first load, a modded override, a provider change that breaks an unchanged caller, a private member that defeats the projection, revisions, cancellation, contention and cleanup. For a load test use `--scale` with the configuration followed by one to eight absolute paths to trusted source projects. The test copies the sources to separate folders and edits generated probes there. Addon initialization may execute. Use `--scale-preview` to measure prepared workers alone.
+
+~~~powershell
+dotnet run --project tests/ScriptChecks -c Release -- --scale ./configuration.json 'D:\Mods\A\addon.gproj' 'D:\Mods\B\addon.gproj'
+~~~
+
+Record distinct process IDs, request overlap and timing, diagnostics and memory. Account for available RAM and commit before starting. `--live-warm` and `--scale-warm` opt into the reusable Workbench NET API validator on trusted networks only. Its listener can bind all IPv4 interfaces. For a final comparison, load the same project and dependencies in your own authoring Workbench, Reload the saved revision and check diagnostics. Use Play for runtime behavior.
 
 ## Camera inspection
 

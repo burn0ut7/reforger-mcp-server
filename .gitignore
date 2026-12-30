@@ -64,6 +64,7 @@ configuration*.json
 !/tests/WorkbenchFocus/
 !/tests/WorkbenchInstances/
 !/tests/ModAnalysis/
+!/tests/ScriptChecks/
 
 !companion/lobby2/integrations/MapDrawing/addon.gproj
 resourceDatabase.rdb

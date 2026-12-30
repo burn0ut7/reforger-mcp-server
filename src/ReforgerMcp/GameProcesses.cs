@@ -30,6 +30,7 @@ internal static partial class GameProcesses
                 try
                 {
                     var (args, _) = MultiplayerProcess.Arguments(process.Handle);
+                    if (ScriptWorker.Owns(process)) continue;
                     var started = process.StartTime.ToUniversalTime();
                     var logs = MultiplayerProcess.LogRoot(args);
                     result.Add(new(process.Id, started, process.ProcessName, Role(process.ProcessName, args), args, ParentId(process.Handle),

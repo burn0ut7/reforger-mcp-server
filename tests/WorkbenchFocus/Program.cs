@@ -2,9 +2,39 @@ using System.Runtime.InteropServices;
 using ReforgerMcp;
 using Microsoft.Extensions.Logging.Abstractions;
 
+// Optional live check after deployment. Read only the diagnostic client's policy,
+// without moving the mouse, changing foreground or installing anything.
+if (args is ["--verify-client", var clientId])
+{
+    using var client = System.Diagnostics.Process.GetProcessById(int.Parse(clientId));
+    if (!client.ProcessName.Equals(GameMouse.Executable, StringComparison.OrdinalIgnoreCase) ||
+        !GameMouse.Applies(client.ProcessName, MultiplayerProcess.Arguments(client.Handle).Item1))
+        throw new InvalidOperationException("Expected a -nofocus diagnostic client.");
+    var image = client.MainModule!.BaseAddress;
+    byte[] Read(nint address, int size)
+    {
+        var result = new byte[size];
+        if (!NativeWorkbench.N.ReadProcessMemory(client.Handle, address, result, (nuint)size, out var got) || got != (nuint)size)
+            throw new Exception("Cannot read diagnostic policy");
+        return result;
+    }
+    var slots = GameMouse.Slots(rva => Read(image + rva, 8))
+        .Where(s => s.Name == "SetWindowPos" || GameMouse.Blocked.Contains(s.Name))
+        .ToDictionary(s => s.Name, s => (nint)BitConverter.ToInt64(Read(image + s.Rva, 8)));
+    var start = slots["SetWindowPos"] - GameMouse.Offset("SetWindowPos");
+    nint User(string name) => NativeWorkbench.RemoteExport(client, "user32.dll", name);
+    var expected = GameMouse.ClientCode(start, client.Id, User("SetWindowPos"), User("ClipCursor"),
+        User("SetCursorPos"), User("GetForegroundWindow"), User("GetWindowThreadProcessId"), User("GetAsyncKeyState"));
+    if (slots.Count != 6 || slots.Any(s => s.Value != start + GameMouse.Offset(s.Key)) ||
+        !Read(start, 4096).SequenceEqual(expected.Take(4096)) || Read(start + 4104, 1)[0] != 1 || Read(start + 4107, 1)[0] != 1)
+        throw new Exception("Client click policy missing or inconsistent");
+    Console.WriteLine($"PASS client {client.Id} has click policy and startup protection");
+    return;
+}
+
 var data = Marshal.AllocHGlobal(4096);
 Marshal.Copy(new byte[4096], 0, data, 4096);
-var code = Win.VirtualAlloc(0, 4096, 0x3000, 0x40);
+var code = Win.VirtualAlloc(0, 8192, 0x3000, 0x40);
 if (code == 0) throw new Exception("VirtualAlloc failed");
 uint foregroundPid = 999;
 var calls = 0;
@@ -15,13 +45,15 @@ One one = value => { calls++; observed = [value]; return 77; };
 Two two = (a, b) => { calls++; observed = [a, b]; return 77; };
 Seven seven = (a, b, c, d, e, f, g) => { calls++; observed = [a, b, c, d, e, f, g]; return 77; };
 Two placement = (a, b) => { calls++; observed = [a, Marshal.ReadInt32(b, 8), Marshal.ReadInt32(b, 40)]; return 77; };
+var pressed = 0;
+One button = key => key == pressed ? 0x8000 : 0;
 var count = 0;
 void Check(bool condition, string name) { if (!condition) throw new Exception(name); count++; Console.WriteLine("PASS " + name); }
 T Stub<T>(int index, Delegate original, params Delegate[] window) where T : Delegate
 {
     var bytes = NativeWorkbench.FocusStub(index, Marshal.GetFunctionPointerForDelegate(original), data,
         Marshal.GetFunctionPointerForDelegate(foreground), Marshal.GetFunctionPointerForDelegate(pid), 100, null,
-        window.Length == 0 ? null : [.. window.Select(Marshal.GetFunctionPointerForDelegate)]);
+        window.Length == 0 ? null : [.. window.Select(Marshal.GetFunctionPointerForDelegate)], Marshal.GetFunctionPointerForDelegate(button));
     Marshal.Copy(bytes, 0, code, bytes.Length);
     if (!Win.FlushInstructionCache(Win.GetCurrentProcess(), code, (nuint)bytes.Length)) throw new Exception("Flush failed");
     calls = 0;
@@ -29,6 +61,33 @@ T Stub<T>(int index, Delegate original, params Delegate[] window) where T : Dele
 }
 try
 {
+    {
+        nint Address(Delegate d) => Marshal.GetFunctionPointerForDelegate(d);
+        var client = GameMouse.ClientCode(code, 100, Address(seven), Address(one), Address(two),
+            Address(foreground), Address(pid), Address(button));
+        Marshal.Copy(client, 0, code, client.Length);
+        if (!Win.FlushInstructionCache(Win.GetCurrentProcess(), code, (nuint)client.Length)) throw new Exception("Flush failed");
+        T Client<T>(string api) where T : Delegate => Marshal.GetDelegateForFunctionPointer<T>(code + GameMouse.Offset(api));
+        var confine = Client<One>("ClipCursor");
+        var center = Client<Two>("SetCursorPos");
+        var showClient = Client<Seven>("SetWindowPos");
+        Check(showClient(123, 42, 3, 4, 5, 6, 2) == 77 && observed.SequenceEqual(new long[] { 123, 1, 3, 4, 5, 6, 18 }), "client opens behind without activation");
+        calls = 0;
+        pressed = 1;
+        Check(confine(456) == 1 && center(1, 2) == 1 && calls == 0, "background client ignores clicks elsewhere");
+        foregroundPid = 100; pressed = 0;
+        Check(confine(456) == 1 && center(3, 4) == 1 && calls == 0, "automatic client activation stays free");
+        pressed = 1;
+        Check(confine(456) == 77 && calls == 1, "click gives client mouse control");
+        pressed = 0;
+        Check(center(12, 34) == 77 && observed.SequenceEqual(new long[] { 12, 34 }), "client can recenter after button up");
+        Check(confine(0) == 77 && center(1, 2) == 1 && calls == 3, "client release resets both APIs");
+        pressed = 2;
+        Check(center(0, 0) == 77 && confine(456) == 77, "client recenter can initiate manual control");
+        foregroundPid = 999;
+        Check(confine(456) == 1 && center(0, 0) == 1 && confine(0) == 77 && calls == 6, "client background blocks capture and still permits release");
+        pressed = 0;
+    }
     for (var i = 0; i < 4; i++)
     {
         var hook = Stub<One>(i, one);
@@ -47,25 +106,33 @@ try
     foregroundPid = 100;
     Check(clip(456) == 77 && calls == 2 && observed[0] == 456, "foreground cursor confinement passed");
     Marshal.WriteByte(data, 11, 1);
-    Check(clip(456) == 1 && clip(0) == 77 && calls == 3, "test editor never confines the cursor, release passes");
+    Check(clip(456) == 1 && calls == 2, "automatic foreground Play stays free");
+    pressed = 1; foregroundPid = 999;
+    Check(clip(456) == 1 && calls == 2, "background click cannot arm capture");
+    foregroundPid = 100; pressed = 0;
+    Check(clip(456) == 1 && calls == 2, "foreground alone cannot arm capture");
+    pressed = 1;
+    Check(clip(456) == 77 && calls == 3, "left click passes first capture");
+    pressed = 0;
+    Check(clip(456) == 77 && calls == 4, "capture survives button up");
+    Check(clip(0) == 77 && clip(456) == 1 && calls == 5, "release passes and resets manual capture");
+    pressed = 2;
+    Check(clip(456) == 77 && calls == 6, "right click arms manual capture");
+    pressed = 0;
+    var manualMove = Stub<Two>(NativeWorkbench.CursorKind + 1, two);
+    Check(manualMove(0, 5) == 77 && calls == 1, "manual capture permits recentering");
+    foregroundPid = 999;
+    Check(manualMove(0, 5) == 1 && calls == 1, "background movement disarms manual capture");
+    foregroundPid = 100;
+    Check(manualMove(0, 5) == 1 && calls == 1, "automatic foreground movement blocked");
     Marshal.WriteByte(data, 11, 0); foregroundPid = 999;
     var move = Stub<Two>(NativeWorkbench.CursorKind + 1, two);
     Check(move(0, 5) == 1 && calls == 0, "background cursor move blocked, also to x=0");
     foregroundPid = 100;
     Check(move(3, 5) == 77 && calls == 1, "foreground cursor move passed");
     foregroundPid = 999;
-    // CreateProcessA has ten arguments; the flags are the sixth.
-    var process = Stub<Seven>(NativeWorkbench.ServerKind, seven);
-    long Flags(string command)
-    {
-        var line = Marshal.StringToHGlobalAnsi(command);
-        try { process(0, line, 0, 0, 1, 4, 5); return observed[1] == line && observed[4] == 1 && observed[6] == 5 ? observed[5] : -1; }
-        finally { Marshal.FreeHGlobal(line); }
-    }
-    Check(Flags("\"C:/Arma Reforger Server/ArmaReforgerServerDiag.exe\" -server") == 0x8000004, "server starts without a console window");
-    Check(Flags("C:/Arma Reforger/ArmaReforgerSteamDiag.exe -client") == 4 && Flags("") == 4 && Flags("r") == 4 && Flags("rS") == 4, "other programs start unchanged");
-    process(0, 0, 0, 0, 1, 4, 5);
-    Check(observed[5] == 4, "missing command line passed");
+    Check(NativeWorkbench.CursorImports.All(item => item.Name != "CreateProcessA"),
+        "Workbench leaves dedicated server console creation alone");
     // An editor that a chat opened: loading windows stay hidden, other new windows open behind the rest.
     {
         var visible = 0; var title = ""; var type = ""; var style = 0; var width = 0; var narrowest = 136; long[] placed = [];
@@ -152,7 +219,7 @@ try
 }
 finally
 {
-    GC.KeepAlive(foreground); GC.KeepAlive(pid); GC.KeepAlive(one); GC.KeepAlive(two); GC.KeepAlive(seven); GC.KeepAlive(placement);
+    GC.KeepAlive(button); GC.KeepAlive(foreground); GC.KeepAlive(pid); GC.KeepAlive(one); GC.KeepAlive(two); GC.KeepAlive(seven); GC.KeepAlive(placement);
     Win.VirtualFree(code, 0, 0x8000); Marshal.FreeHGlobal(data);
 }
 var config = new Configuration

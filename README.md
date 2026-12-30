@@ -111,7 +111,8 @@ Start with `workbench_status`, then use `pak_search_text` for API declarations, 
 | `workbench_create_entity` | Create a root entity from a class or GUID-qualified prefab through the owning native API. |
 | `workbench_save_prefab` | Export a named entity to a new `.et` prefab and return its GUID-qualified resource name. |
 | `workbench_multiplayer_status` | Inspect live dedicated/Peer Tool settings, processes and candidate logs. |
-| `test_server` | [Run an addon in a windowless dedicated server](docs/workbench-multiplayer.md#test-server) while you keep editing it; its result comes back by itself. |
+| `test_server` | [Run an addon with a visible dedicated server console](docs/workbench-multiplayer.md#test-server) while you keep editing it; its result comes back by itself. |
+| `script_check`, `script_workers` | [Check saved scripts in private project copies](skills/reforger/references/script-checks.md), preview one method, validate a configuration or release an idle compiler. Load the actual project in Workbench for final verification and Play. |
 | `workbench_multiplayer` | [Start/stop dedicated servers and peers](docs/workbench-multiplayer.md) through their existing plugin functions. |
 | `workbench_multiplayer_setting` | Read one live setting or deliberately change one or several, preserving other options. |
 | `workbench_play_status` | Observe whether the World Editor is playing on its main thread. |

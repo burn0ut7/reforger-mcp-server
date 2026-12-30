@@ -3,10 +3,8 @@ using System.Text;
 
 namespace ReforgerMcp;
 
-// Takes the mouse and the foreground away from a test client: its calls to confine or move the cursor and to activate
-// itself do nothing, and its window is placed behind the others by the call that shows it. This is set in its import
-// table while it starts, about half a second before it has a window.
-// Input still reaches the client when the user clicks into it.
+// Keep automatic launches behind other windows. Share the embedded Play click policy for
+// cursor confinement and recentering, leaving automatic activation blocked throughout.
 // Only the diagnostic client that was started as a background test (-nofocus), which runs without BattlEye. The normal
 // game is never opened, read or changed.
 internal static class GameMouse
@@ -24,9 +22,37 @@ internal static class GameMouse
     private const string Show = "SetWindowPos";
     private const int BehindOffset = 64;
 
+    private const int DataOffset = 4096;
+    internal static int Offset(string name) => name switch
+    {
+        "ClipCursor" => NativeWorkbench.FocusStride,
+        "SetCursorPos" => 2 * NativeWorkbench.FocusStride,
+        Show => BehindOffset,
+        _ => 0
+    };
+
+    internal static byte[] ClientCode(nint code, int pid, nint show, nint clip, nint move,
+        nint foreground, nint windowPid, nint button)
+    {
+        var bytes = new byte[DataOffset + 80];
+        Stub.CopyTo(bytes, 0);
+        Behind.CopyTo(bytes, BehindOffset);
+        BitConverter.GetBytes((long)show).CopyTo(bytes, BehindOffset + Behind.Length);
+        bytes[DataOffset + 8] = 1; // Enabled
+        bytes[DataOffset + 11] = 1; // Require a click
+        void Cursor(string name, int counter, nint original) =>
+            NativeWorkbench.FocusStub(NativeWorkbench.CursorKind + counter, original, code + DataOffset,
+                foreground, windowPid, pid, counter, button: button).CopyTo(bytes, Offset(name));
+        Cursor("ClipCursor", 0, clip);
+        Cursor("SetCursorPos", 1, move);
+        return bytes;
+    }
+
     // The number of calls redirected now; 0 when an earlier pass already did it, null while Windows still loads the client.
     internal static int? Release(Process process)
     {
+        if (!Applies(process.ProcessName, MultiplayerProcess.Arguments(process.Handle).Item1))
+            throw new InvalidOperationException("Expected a background diagnostic client.");
         var module = process.MainModule!;
         var hp = NativeWorkbench.N.OpenProcess(0x438, false, process.Id); // query, VM operation, read, write
         if (hp == 0) throw new System.ComponentModel.Win32Exception();
@@ -39,25 +65,51 @@ internal static class GameMouse
             }
             void Check(bool ok) { if (!ok) throw new System.ComponentModel.Win32Exception(); }
             var slots = Slots(rva => Read(module.BaseAddress + rva, 8)).Where(s => s.Name == Show || Blocked.Contains(s.Name)).ToArray();
-            if (slots.Length != Blocked.Length + 1) throw new InvalidOperationException("The client does not import the expected mouse functions.");
+            if (slots.Length != Blocked.Length + 1 || slots.Select(s => s.Name).Distinct().Count() != slots.Length) throw new InvalidOperationException("The client does not import the expected mouse functions.");
             var targets = slots.Select(s => (s.Name, s.Rva, Target: BitConverter.ToInt64(Read(module.BaseAddress + s.Rva, 8)))).ToArray();
             // Before Windows has resolved the imports, a slot holds an offset into the file.
             if (targets.Any(t => t.Target < uint.MaxValue)) return null;
-            var open = targets.Where(t => (t.Name == Show ? Behind : Stub) is var stub && !Read((nint)t.Target, stub.Length).SequenceEqual(stub)).ToArray();
-            if (open.Length == 0) return 0;
-            var code = NativeWorkbench.N.VirtualAllocEx(hp, 0, 4096, 0x3000, 4);
-            var original = open.FirstOrDefault(t => t.Name == Show).Target;
-            byte[] stubs = [.. Stub, .. new byte[BehindOffset - Stub.Length], .. Behind, .. BitConverter.GetBytes(original)];
-            Check(code != 0 && NativeWorkbench.N.WriteProcessMemory(hp, code, stubs, (nuint)stubs.Length, out _) && NativeWorkbench.N.VirtualProtectEx(hp, code, 4096, 0x20, out _));
-            foreach (var (name, rva, _) in open)
+            nint Export(string name) => NativeWorkbench.RemoteExport(process, "user32.dll", name);
+            nint Target(string name) => (nint)targets.Single(t => t.Name == name).Target;
+            var show = Target(Show);
+            var installed = Read(show, Behind.Length).SequenceEqual(Behind);
+            var previous = show - BehindOffset;
+            if (installed)
+            {
+                // The old policy sent all five calls to the same success stub. It did not
+                // save the cursor originals. Only migrate that exact layout, using USER32.
+                if (!Read(previous, Stub.Length).SequenceEqual(Stub) ||
+                    Blocked.Any(name => Offset(name) == 0 && Target(name) != previous))
+                    throw new InvalidOperationException("Unrecognized client focus policy.");
+                if (Target("ClipCursor") == previous + Offset("ClipCursor") &&
+                    Target("SetCursorPos") == previous + Offset("SetCursorPos")) return 0;
+                if (Target("ClipCursor") != previous || Target("SetCursorPos") != previous)
+                    throw new InvalidOperationException("Incomplete client cursor policy.");
+                show = (nint)BitConverter.ToInt64(Read(show + Behind.Length, 8));
+            }
+            var clip = Export("ClipCursor");
+            var move = Export("SetCursorPos");
+            var foreground = Export("GetForegroundWindow");
+            var windowPid = Export("GetWindowThreadProcessId");
+            var button = Export("GetAsyncKeyState");
+            if (!installed && (Target("ClipCursor") != clip || Target("SetCursorPos") != move))
+                throw new InvalidOperationException("Unexpected client cursor imports.");
+            // Keep the shared latch and counters writable, separate from executable code.
+            var code = NativeWorkbench.N.VirtualAllocEx(hp, 0, 8192, 0x3000, 4);
+            Check(code != 0);
+            var stubs = ClientCode(code, process.Id, show, clip, move, foreground, windowPid, button);
+            Check(NativeWorkbench.N.WriteProcessMemory(hp, code, stubs, (nuint)stubs.Length, out var size) && size == (nuint)stubs.Length);
+            Check(NativeWorkbench.N.VirtualProtectEx(hp, code, DataOffset, 0x20, out _));
+            Check(NativeWorkbench.N.FlushInstructionCache(hp, code, DataOffset));
+            foreach (var (name, rva, _) in targets.OrderBy(t => t.Name == Show))
             {
                 var slot = module.BaseAddress + rva;
                 Check(NativeWorkbench.N.VirtualProtectEx(hp, slot, 8, 4, out var old));
-                var written = NativeWorkbench.N.WriteProcessMemory(hp, slot, BitConverter.GetBytes((long)code + (name == Show ? BehindOffset : 0)), 8, out _);
+                var written = NativeWorkbench.N.WriteProcessMemory(hp, slot, BitConverter.GetBytes((long)code + Offset(name)), 8, out var writtenBytes) && writtenBytes == 8;
                 // Slots share pages and the game may still be starting: leave each page as it was.
                 Check(NativeWorkbench.N.VirtualProtectEx(hp, slot, 8, old, out _) && written);
             }
-            return open.Length;
+            return targets.Length;
         }
         finally { NativeWorkbench.N.CloseHandle(hp); }
     }

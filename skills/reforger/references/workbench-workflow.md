@@ -57,7 +57,7 @@ If `workbench_open_project` has no `instance` input, follow [MCP recovery](mcp-r
 
 ### What to keep open
 
-Default to one Workbench. Test in place when the result decides the next step. For independent work prefer [a headless test](#work-while-a-test-runs). Open a second Workbench for isolation or when useful overlap (at most the shorter of the test and independent work) clearly beats setup and resource contention. Keep the current setup for marginal gains.
+Default to one Workbench. Test in place when the result decides the next step. For independent work prefer [a test with a visible server console](#work-while-a-test-runs). Open a second Workbench for isolation or when useful overlap (at most the shorter of the test and independent work) clearly beats setup and resource contention. Keep the current setup for marginal gains.
 
 Decide per instance after each batch, pass or fail.
 
@@ -116,7 +116,9 @@ For 3D assets, follow the [model workflow](model-workflow.md) through the requir
 
 ## Compile and test
 
-Build C#/Java tooling with its owning build system. For saved Enforce scripts, use one MCP Reload and read the compile errors it returns in `diagnostics`; a separate log call is only needed when they are unavailable or need context. Reload stops embedded Play when necessary; `play=true` starts it again after a successful compile, so do not write a reload-and-play helper. Resolve unsaved tabs/dialogs without discarding authored work.
+Build C#/Java tooling with its owning build system. For saved Enforce changes, choose [one check per coherent edit](script-checks.md). Use normal `workbench_reload_scripts(processId=pid)` directly in this chat's verified editor when testing there or checking the mounted context. No private check is required first. For earlier feedback without disturbing the editor, use private script checks. They work on private source copies. A preview covers a projected method, and a full check covers the selected script configuration.
+
+**For final change verification, load the real project in your authoring Workbench** with the intended addons, confirm readiness and use MCP Reload. Read the compile errors in `diagnostics`. Read the log only when diagnostics are unavailable or need context. Reload stops embedded Play when necessary. Use `play=true` to start it again after a successful compile. Preserve authored work when resolving unsaved tabs and dialogs. Use the actual editor for authoring, resource and world checks, and Play for runtime tests even if script checks passed.
 
 Play uses a saved, clean world and existing settings. After compilation passes, choose the tests the change needs; simple changes may need no live test. Batch related checks and note deferred coverage. Use live Play for runtime behavior/data and in-game UI, with the relevant authority and peers. A successful dispatch or running process is not a passing test. UI verification follows the [UI workflow](ui-workflow.md). Report blocked verification explicitly.
 
@@ -145,7 +147,7 @@ Use the base game's `{96A8AF57260A7392}worlds/MP/MpTest/MpTest.ent` unless the t
 
 ### Work while a test runs
 
-`test_server(action="start", projectPath)` runs the saved addon in a windowless dedicated server, without an editor or dialogs. It compiles scripts once at start, so you can go on editing and reloading the same addon in your Workbench while it runs. It is also the fastest compile check: about 1.5 seconds without an editor.
+`test_server(action="start", projectPath)` runs the saved addon in a dedicated server with its own visible, closable console. It compiles scripts once at start, so you can go on editing and reloading the same addon in your Workbench while it runs. It is also the fastest compile check: about 1.5 seconds without an editor.
 
 Measured on 2026-12-28 with 60-second tests: eight script changes with one test took 136 seconds one after another and 77 with `test_server`. Eight changes that were all tested took 144 seconds overlapped, with the coding done after 84; one after another that is about 9 minutes. A server uses about 0.7 GB, another Workbench 1.4 GB or more.
 
@@ -171,14 +173,14 @@ A pass applies to the version the server started with. If you changed the tested
 
 ### Stay out of the user's way
 
-The user works or plays on the same PC. A test must not open a dialog, come to the front or hold the mouse.
+The user works or plays on the same PC. Keep each test window visible and closable without stealing focus or capturing the mouse on startup. Never launch hidden or headless Reforger processes.
 
-- Prefer `test_server`, which has no window. Start a client only when the test needs a player or a picture, and close it when the test ends.
-- `workbench_open_project(instance=...)` opens Workbench behind the user's windows, without its splash screen. `workbench_multiplayer` starts servers without a console window and clients as inactive windows behind the others. If neither fits, for example for a benchmark with its own command line, start the game with `scripts/start-game.ps1 server|client -Profile <folder> -GameArguments ...` from the server repository. Never start a server or client executable directly: without `-nothrow`, a script that fails on every frame opens a dialog on every frame. Never pass `-nothrow` to Workbench: it then starts no servers or clients. Without `-forceupdate` an inactive client stands still.
+- Use `test_server` with its visible console when an editor is unnecessary. Start a client only when the test needs a player or a picture, and close it when the test ends.
+- `workbench_open_project(instance=...)` opens Workbench behind the user's windows, without its splash screen. `workbench_multiplayer` keeps server consoles visible and opens clients in inactive, closable windows. If neither fits, for example for a benchmark with its own command line, start the game with `scripts/start-game.ps1 server|client -Profile <folder> -GameArguments ...` from the server repository. Never start a server or client executable directly: without `-nothrow`, a script that fails on every frame opens a dialog on every frame. Never pass `-nothrow` to Workbench: it then starts no servers or clients. Without `-forceupdate` an inactive client stands still.
 - Never bring a client or Workbench to the front, click in it or send it keys. `capture_screenshot` works on covered windows, and runtime calls need no focus.
 - Launches with `-nothrow` open no dialog for a missing addon either. `scriptErrors` then has `Addon '...' not found`: fix the addon folders or dependencies first, because the game goes on without that addon.
 - Script errors go to the log and the game continues. The MCP server turns error dialogs off in every server and client, and answers the first exception of a Workbench Play with `Ignore All`. If you see one yourself, press `Ignore All`, never `Ignore`. So no dialog does not mean no error: always read `scriptErrors` or the log.
-- Background clients and named Workbenches cannot hold the mouse, not even when the user clicks into them. To play by hand, the user needs a client without `-nofocus`. If a mouse is still locked, check that the MCP server is running and up to date.
+- Clients and named Workbenches leave the mouse free during automated startup. The user can click into a play view to take control. Keep all main windows visible and accessible.
 - This works only on the diagnostic client. Never hook, patch or open the normal game (`ArmaReforgerSteam.exe`): anti-cheat protects it.
 
 `Dedicated server is not correctly configured to connect to the BI backend` comes from the base game on every local dedicated server when a script asks for a player's identity. Ignore it there. The identity is then empty, so code that stores data by player identity needs a fallback for local tests.

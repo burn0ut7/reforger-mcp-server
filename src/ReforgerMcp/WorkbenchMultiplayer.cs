@@ -111,6 +111,7 @@ public sealed partial class WorkbenchSession
             {
                 if (running) return new { state = "already_running", processId, tool, processes = owned, scope = "No launch invoked. Inspect all processes; a partially running group is not automatically repaired." };
                 if (Unsettled()) throw new InvalidOperationException("Previous launch has not been explicitly stopped. Inspect status/logs, then stop to settle its lifecycle before another start.");
+                if (!Environment.UserInteractive) throw new InvalidOperationException("Multiplayer requires an interactive desktop.");
                 var (port, warning) = PrepareGame();
                 SaveClaim(); // survives MCP reconnect; retain on failure/uncertainty
                 var started = JsonSerializer.SerializeToElement(NativeWorkbench.Execute(process, token, verification: verification,

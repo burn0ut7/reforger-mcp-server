@@ -42,14 +42,18 @@ internal static class RuntimeNet
         finally { Marshal.FreeHGlobal(memory); }
     }
 
-    internal static JsonElement Call(int port, object request, int seconds = 15)
+    internal static JsonElement Call(int port, object request, int seconds = 15) =>
+        CallAsync(port, request, seconds, 65536, CancellationToken.None).GetAwaiter().GetResult();
+
+    internal static async Task<JsonElement> CallAsync(int port, object request, int seconds, int maxResponseBytes, CancellationToken cancellationToken)
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(seconds));
         using var client = new TcpClient(AddressFamily.InterNetwork);
         bool dispatched = false;
         try
         {
-            client.ConnectAsync(IPAddress.Loopback, port, deadline.Token).AsTask().GetAwaiter().GetResult();
+            await client.ConnectAsync(IPAddress.Loopback, port, deadline.Token).ConfigureAwait(false);
             using var stream = client.GetStream();
             using var message = new MemoryStream();
             using (var writer = new BinaryWriter(message, Encoding.UTF8, true))
@@ -59,21 +63,24 @@ internal static class RuntimeNet
                 { var bytes = Encoding.UTF8.GetBytes(value); writer.Write(bytes.Length); writer.Write(bytes); }
             }
             dispatched = true;
-            stream.WriteAsync(message.ToArray(), deadline.Token).AsTask().GetAwaiter().GetResult();
-            string Read()
+            await stream.WriteAsync(message.ToArray(), deadline.Token).ConfigureAwait(false);
+            async Task<string> Read()
             {
                 var sizeBytes = new byte[4];
-                stream.ReadExactlyAsync(sizeBytes, deadline.Token).AsTask().GetAwaiter().GetResult();
+                await stream.ReadExactlyAsync(sizeBytes, deadline.Token).ConfigureAwait(false);
                 var size = BinaryPrimitives.ReadInt32LittleEndian(sizeBytes);
-                if (size is < 0 or > 65536) throw new InvalidDataException("Runtime response exceeds 64 KiB.");
-                var bytes = new byte[size]; stream.ReadExactlyAsync(bytes, deadline.Token).AsTask().GetAwaiter().GetResult();
+                if (size < 0 || size > maxResponseBytes) throw new InvalidDataException($"Runtime response exceeds {maxResponseBytes} bytes.");
+                var bytes = new byte[size];
+                await stream.ReadExactlyAsync(bytes, deadline.Token).ConfigureAwait(false);
                 return new UTF8Encoding(false, true).GetString(bytes);
             }
-            var code = Read(); var payload = Read();
+            var code = await Read().ConfigureAwait(false);
+            var payload = await Read().ConfigureAwait(false);
             if (code != "Ok") throw new InvalidOperationException("Runtime adapter rejected request: " + code);
             using var parsed = JsonDocument.Parse(payload);
             return parsed.RootElement.Clone();
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             throw new InvalidOperationException(dispatched

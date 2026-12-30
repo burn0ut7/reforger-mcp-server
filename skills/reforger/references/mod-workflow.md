@@ -59,7 +59,7 @@ A client therefore cannot send a request through a door, a vehicle it does not o
 
 ## 6. Check in this order
 
-Each step is cheaper than the next. Fix what it finds before going on.
+During editing, initiate [script checks](script-checks.md) after related saves. Preview eligible method bodies and validate structural changes with a full check or normal Workbench Reload. For final verification, use the following sequence.
 
 1. `addon_check(addonDirectory)` for broken links, wrong GUIDs, unknown classes and missing labels. Run it after every resource change. Never invent a GUID: copy the full `{GUID}path` from an installed resource or from the file's own `.meta`.
 2. Reload and fix compile errors.

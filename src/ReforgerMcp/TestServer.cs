@@ -8,7 +8,7 @@ using ModelContextProtocol.Server;
 
 namespace ReforgerMcp;
 
-// Runs an addon in a windowless dedicated server, without an editor or dialogs. The server compiles its scripts once at
+// Runs an addon in a dedicated server with a visible console. The server compiles its scripts once at
 // start, so the same addon can be edited and reloaded in Workbench while a long test runs.
 public sealed class TestServer(Configuration configuration, WorkbenchInstances instances)
 {
@@ -31,9 +31,10 @@ public sealed class TestServer(Configuration configuration, WorkbenchInstances i
 
     internal static ProcessStartInfo StartInfo(WorkbenchConfiguration config, string projectPath, string world, string[] parameters, int port, string profile)
     {
+        foreach (var parameter in parameters) VisibleServer.CheckArguments(parameter);
         var executable = Executable(config);
         var folder = Path.GetDirectoryName(executable)!;
-        var start = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = folder, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        var start = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = folder };
         // The server's own game data comes first: the client's can be another version.
         foreach (var argument in (string[])["-gproj", projectPath, "-addonsDir", string.Join(",", [Path.Combine(folder, "addons"), .. Workbench.AddonSearch(config, projectPath)]),
             "-server", world, "-maxFPS", "60", .. parameters, GameWindows.NoThrow, "-" + GameIsolation.Marker, Marker, "-profile", profile, "-addr", "127.0.0.1:" + port])
@@ -65,13 +66,10 @@ public sealed class TestServer(Configuration configuration, WorkbenchInstances i
             port = Enumerable.Range(FirstPort, 200).First(p => !used.Contains(p));
             profile = Path.Combine(configuration.DataDirectory, "test-servers", port.ToString());
             Directory.CreateDirectory(profile);
-            process = Process.Start(StartInfo(config, projectPath, world, parameters, port, profile)) ?? throw new InvalidOperationException("The server did not start.");
+            process = VisibleServer.Start(StartInfo(config, projectPath, world, parameters, port, profile));
             try { EarlyNoThrow.Set(process); } catch (System.ComponentModel.Win32Exception) { /* GameWindows tries again. */ }
             try { ProcessFamily.Assign(family, process); }
             catch (System.ComponentModel.Win32Exception) { Kill(process); throw; }
-            // The same lines are in console.log; an unread pipe would block the server.
-            process.OutputDataReceived += (_, _) => { }; process.ErrorDataReceived += (_, _) => { };
-            process.BeginOutputReadLine(); process.BeginErrorReadLine();
             running.Add(process.Id, (process, port));
             TestReports.Clear(configuration, process.Id);
         }
@@ -205,10 +203,11 @@ public sealed class TestServer(Configuration configuration, WorkbenchInstances i
     [StructLayout(LayoutKind.Sequential)]
     private struct MemoryStatus { public uint Length, Load; public ulong TotalPhysical, FreePhysical, TotalPage, FreePage, TotalVirtual, FreeVirtual, FreeExtended; }
     [DllImport("kernel32.dll")] private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
-    private static ulong? FreeMemory()
+    private static ulong? FreeMemory() => AvailableMemory()?.Physical;
+    internal static (ulong Physical, ulong Commit)? AvailableMemory()
     {
         var status = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
-        return GlobalMemoryStatusEx(ref status) ? status.FreePhysical : null;
+        return GlobalMemoryStatusEx(ref status) ? (status.FreePhysical, status.FreePage) : null;
     }
 }
 
@@ -216,7 +215,7 @@ public sealed class TestServer(Configuration configuration, WorkbenchInstances i
 public sealed class TestServerTools(TestServer servers)
 {
     [McpServerTool(Name = "test_server", ReadOnly = false, Destructive = true, OpenWorld = false)]
-    [Description("action=start runs an addon in a windowless dedicated server and returns when it is online, with startup script errors. It keeps the scripts it started with, so editing and reloading the addon in Workbench does not disturb it. No editor, dialogs or player; a client can join its port. With test, a script line \"<test> PASS\" or \"<test> FAIL <reason>\" ends it, and the report (result, all lines starting with <test>, script errors) comes back by itself: attached to your next call with workbenchProcessId, by running the returned wake command in the background, or with action=wait. action=stop ends servers early.")]
+    [Description("action=start runs an addon in a dedicated server with its own visible console and returns when it is online, with startup script errors. It keeps the scripts it started with, so editing and reloading the addon in Workbench does not disturb it. No editor, dialogs or player; a client can join its port. With test, a script line \"<test> PASS\" or \"<test> FAIL <reason>\" ends it, and the report (result, all lines starting with <test>, script errors) comes back by itself: attached to your next call with workbenchProcessId, by running the returned wake command in the background, or with action=wait. action=stop ends servers early.")]
     public async Task<object> Run(string action, [Description("Absolute .gproj path (start)")] string? projectPath = null,
         [Description("World resource; the default is small and has a game mode, factions and spawn points")] string world = TestServer.DefaultWorld,
         [Description("Extra launch arguments, such as [\"-myTest\"] read in script with System.IsCLIParam(\"myTest\")")] string[]? parameters = null,

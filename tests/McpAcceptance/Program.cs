@@ -7,7 +7,7 @@ using ReforgerMcp;
 var names = """
 capture_windows capture_screenshot capture_sequence capture_video capture_audio
 engine_targets engine_prepare engine_job engine_cancel engine_diagnostics engine_search engine_function engine_references
-pak_prepare pak_search pak_search_text pak_read pak_extract script_api pak_resolve addon_check log_wait log_sessions log_read
+pak_prepare pak_search pak_search_text pak_read pak_extract script_api pak_resolve addon_check script_check script_workers log_wait log_sessions log_read
 workbench_import workbench_status workbench_project_context workbench_windows workbench_controls
 workbench_window_action workbench_title workbench_open_project workbench_terminate workbench_close workbench_open_world workbench_camera workbench_animation workbench_animation_record workbench_animation_review
 workbench_reload_scripts workbench_operation workbench_policy
@@ -29,7 +29,7 @@ if (args is ["--self-test"])
     Check(!Verdict.SemanticOk(JsonSerializer.SerializeToElement(new { state = "failed" })));
     Check(!Verdict.SemanticOk(JsonSerializer.SerializeToElement(new { data = new { ok = false } })));
     Check(!Verdict.SemanticOk(JsonSerializer.SerializeToElement(new { state = "pending" })));
-    Check(names.Length == 67 && names.Distinct().Count() == 67);
+    Check(names.Length == 69 && names.Distinct().Count() == 69);
     Console.WriteLine("10 acceptance-gate regression checks passed."); return 0;
 }
 if (args.Length != 2) throw new ArgumentException("Usage: McpAcceptance <configuration.json> <new evidence directory> OR --self-test");
@@ -109,6 +109,8 @@ try
     bool ArrayHas(JsonElement e, string property) => e.TryGetProperty(property, out var a) && a.ValueKind == JsonValueKind.Array && a.GetArrayLength() > 0;
     await Probe("workbench_status", new { }, e => e.GetProperty("workbench").GetProperty("state").GetString() == "running", "Workbench running");
     await Probe("engine_targets", new { }, e => ArrayHas(e, "targets"), "Configured binary identities returned");
+    await Probe("script_workers", new { action = "status" }, e => e.GetProperty("limitPerKind").GetInt32() > 0 &&
+        e.GetProperty("workers").ValueKind == JsonValueKind.Array, "Compiler worker limits and status returned");
     await Probe("pak_search", new { kind = "script", source = "game", limit = 1 }, e => ArrayHas(e, "items") && e.GetProperty("revision").GetString()?.Length > 0, "Script found with catalogue revision");
     if (values.TryGetValue("pak_search", out var pak))
     {

@@ -14,21 +14,21 @@ internal static partial class NativeWorkbench
         ("ShowWindow", 0x90f08), ("SetWindowPos", 0x91240)
     ];
     // The embedded game confines the cursor to its viewport when Play starts, even while another program is in front.
-    private static readonly (string Name, int Rva)[] CursorImports = [("ClipCursor", 0x2be9418), ("SetCursorPos", 0x2be9498),
-        ("SetForegroundWindow", 0x2be9320), ("SetActiveWindow", 0x2be9330), ("BringWindowToTop", 0x2be9348), ("CreateProcessA", ServerStart)];
+    internal static readonly (string Name, int Rva)[] CursorImports = [("ClipCursor", 0x2be9418), ("SetCursorPos", 0x2be9498),
+        ("SetForegroundWindow", 0x2be9320), ("SetActiveWindow", 0x2be9330), ("BringWindowToTop", 0x2be9348)];
     private const int ServerStart = 0x2be05b0; // KERNEL32
-    // A dedicated server is a console program; started from the editor it would open a console window in front.
-    internal const int ServerKind = 13;
+    // Read-only signature of the retired sixth cursor hook. Never install it.
+    private const int LegacyServerKind = 13;
     internal const int CursorKind = 8; // The stubs that follow the eight focus stubs, in the order above.
     private const string PlatformHash = "12577a7c4f2230bbea53f279573d7e3d1a08d631197855481e1e1580f61bb877";
     private const string CursorHash = "a81dd4ca52ebbca584d56fe4968c4a12f2f80f2ac7a0c0a176b68ea23294c9b6";
     private static readonly string[] WindowFunctions = ["IsWindowVisible", "InternalGetWindowText", "GetWindowLongW", "GetWindowRect", "SetWindowPos", "GetClassNameW", "GetSystemMetrics"];
-    private const int FocusStride = 512, FocusAllocation = 8192, ShowWindowIndex = 6, WindowStub = 6144, WindowStubSize = 1024;
+    internal const int FocusStride = 512, FocusAllocation = 8192, ShowWindowIndex = 6, WindowStub = 6144, WindowStubSize = 1024;
     private static readonly byte[] FocusMagic = Encoding.ASCII.GetBytes("RSTFOC01");
 
     // Import slots are the discovery anchor across MCP restarts. Published code,
     // unwind tables and counters live until Workbench exits, even when disabled.
-    internal static object FocusPolicy(Process process, string action, VerificationScope? verified = null)
+    internal static object FocusPolicy(Process process, string action, VerificationScope? verified = null, bool resetMouse = false, bool launchingGame = false)
     {
         if (action is not ("ensure" or "status" or "enable" or "disable"))
             throw new ArgumentException("action must be status, enable or disable.");
@@ -41,8 +41,8 @@ internal static partial class NativeWorkbench
             var focus = FocusPolicyCore(process, action, "qwindows.dll", PlatformHash, FocusImports, 0, verified);
             // Separate, so that an editor with only the focus hooks of an earlier version gets this one too.
             object cursor;
-            try { cursor = FocusPolicyCore(process, action, process.MainModule!.ModuleName, CursorHash, CursorImports, CursorKind, verified); }
-            catch (Exception ex) when (ex is not WorkbenchBusyException) { cursor = new { state = "unavailable", reason = ex.Message }; }
+            try { cursor = FocusPolicyCore(process, action, process.MainModule!.ModuleName, CursorHash, CursorImports, CursorKind, verified, resetMouse); }
+            catch (Exception ex) when (!launchingGame && ex is not WorkbenchBusyException) { cursor = new { state = "unavailable", reason = ex.Message }; }
             return new { focus.state, focus.processId, focus.suppressedCalls, cursor, focus.scope, focus.limits };
         }
         finally { mutex.ReleaseMutex(); }
@@ -81,7 +81,16 @@ internal static partial class NativeWorkbench
         }
     }
 
-    private static FocusState FocusPolicyCore(Process process, string action, string module, string hash, (string Name, int Rva)[] imports, int kind, VerificationScope? verified = null)
+    internal static nint RemoteExport(Process process, string library, string name)
+    {
+        var local = N.GetProcAddress(N.GetModuleHandle(library), name); Check(local != 0);
+        Check(N.GetModuleHandleEx(6, local, out var holder));
+        var path = new StringBuilder(1024); Check(N.GetModuleFileName(holder, path, 1024) != 0);
+        var remote = process.Modules.Cast<ProcessModule>().Single(m => string.Equals(m.FileName, path.ToString(), StringComparison.OrdinalIgnoreCase));
+        return remote.BaseAddress + (local - holder);
+    }
+
+    private static FocusState FocusPolicyCore(Process process, string action, string module, string hash, (string Name, int Rva)[] imports, int kind, VerificationScope? verified = null, bool resetMouse = false)
     {
         using var own = verified is null ? new VerificationScope() : null;
         var verification = verified ?? own!;
@@ -100,21 +109,16 @@ internal static partial class NativeWorkbench
             }
             void Write(nint address, byte[] bytes) =>
                 Check(N.WriteProcessMemory(hp, address, bytes, (nuint)bytes.Length, out var got) && got == (nuint)bytes.Length);
-            nint Export(string library, string name)
-            {
-                var local = N.GetProcAddress(N.GetModuleHandle(library), name); Check(local != 0);
-                Check(N.GetModuleHandleEx(6, local, out var holder));
-                var path = new StringBuilder(1024); Check(N.GetModuleFileName(holder, path, 1024) != 0);
-                var remote = process.Modules.Cast<ProcessModule>().Single(m => string.Equals(m.FileName, path.ToString(), StringComparison.OrdinalIgnoreCase));
-                return remote.BaseAddress + (local - holder);
-            }
-            var originals = imports.Select(f => Export(f.Rva == ServerStart ? "kernel32.dll" : "user32.dll", f.Name)).ToArray();
+            nint Export(string library, string name) => RemoteExport(process, library, name);
+            var originals = imports.Select(f => Export("user32.dll", f.Name)).ToArray();
             var foreground = Export("user32.dll", "GetForegroundWindow");
             var windowPid = Export("user32.dll", "GetWindowThreadProcessId");
             nint code = 0, data = 0;
             // Window functions for the ShowWindow stub of an editor that a chat opened.
             var window = WindowFunctions.Select(f => Export("user32.dll", f)).ToArray();
-            byte[] Current(int i) => FocusStub(i + kind, originals[i], data, foreground, windowPid, process.Id, i, window);
+            var button = kind == CursorKind ? Export("user32.dll", "GetAsyncKeyState") : 0;
+            bool? legacyCursor = null;
+            byte[] Current(int i) => FocusStub(i + kind, originals[i], data, foreground, windowPid, process.Id, i, window, button);
             // What the version before the window handling installed; it stays valid until that editor closes.
             byte[] Earlier(int i) => FocusStub(i + kind, originals[i], data, foreground, windowPid, process.Id, i);
             // The longer ShowWindow stub has a place of its own, so the layout of the other stubs is unchanged.
@@ -156,13 +160,44 @@ internal static partial class NativeWorkbench
                     throw new InvalidOperationException("Inconsistent background focus hook ownership.");
                 code = candidateCode; data = candidateData;
                 var expected = earlier ? Earlier(i) : Current(i);
-                if (!Read(pointers[i], expected.Length).SequenceEqual(expected))
+                var actual = Read(pointers[i], expected.Length);
+                if (kind == CursorKind && i < 2)
+                {
+                    // Existing editors keep their published code until exit. Accept only a complete known pair.
+                    legacyCursor ??= actual.SequenceEqual(Earlier(i));
+                    if (legacyCursor.Value) expected = Earlier(i);
+                }
+                if (!actual.SequenceEqual(expected))
                     throw new InvalidOperationException("Background focus hook code changed; no update performed.");
             }
             if (code != 0 && pointers.Where((p, i) => p != code + i * FocusStride && p != code + Offset(i)).Any())
                 throw new InvalidOperationException("Background focus installation is partial; restart Workbench after preserving work. No editor operation dispatched.");
+            if (kind == CursorKind)
+            {
+                // Workbenches can outlive MCP upgrades. Restore only the verified old
+                // CreateProcessA import. Leave the published code alive for in-flight calls.
+                var slot = owner.BaseAddress + ServerStart;
+                var target = (nint)BitConverter.ToInt64(Read(slot, 8));
+                var original = Export("kernel32.dll", "CreateProcessA");
+                if (target != original)
+                {
+                    if (code == 0 || target != code + 5 * FocusStride ||
+                        !Read(target, FocusStride).SequenceEqual(FocusStub(LegacyServerKind, original, data, foreground, windowPid, process.Id, 5)))
+                        throw new InvalidOperationException("Unrecognized Workbench server launch import. Cannot guarantee a visible console.");
+                    if (action == "status") throw new InvalidOperationException("Old hidden server policy still attached. Enable focus protection to retire it.");
+                    Check(N.VirtualProtectEx(hp, slot, 8, 4, out var old));
+                    try
+                    {
+                        Write(slot, BitConverter.GetBytes((long)original));
+                        if (BitConverter.ToInt64(Read(slot, 8)) != original)
+                            throw new InvalidOperationException("Could not restore visible Workbench server launches.");
+                    }
+                    finally { Check(N.VirtualProtectEx(hp, slot, 8, old, out _)); }
+                }
+            }
             if (code == 0 && action == "status")
                 return new("not_installed", process.Id);
+            byte named = action != "status" && legacyCursor != true && IsNamedInstance(process) ? (byte)1 : (byte)0;
             if (code == 0)
             {
                 data = N.VirtualAllocEx(hp, 0, 4096, 0x3000, 4); Check(data != 0);
@@ -170,6 +205,7 @@ internal static partial class NativeWorkbench
                 // Start disabled. Publish all imports atomically one pointer at a time,
                 // then enable only after every slot has been read back successfully.
                 Write(data, FocusMagic);
+                Write(data + 11, [named]);
                 var bytes = new byte[FocusAllocation];
                 for (var i = 0; i < slots.Length; i++)
                 {
@@ -245,28 +281,38 @@ internal static partial class NativeWorkbench
             var control = Read(data, 80);
             if (control[9] != 1 || control[10] != 1) throw new InvalidOperationException("Background focus installation did not complete; policy remains disabled. Restart Workbench after preserving work.");
             if (control[8] > 1) throw new InvalidOperationException("Invalid background focus control state.");
-            if (control[11] == 0 && IsNamedInstance(process)) Write(data + 11, [control[11] = 1]);
+            // Qt uses byte 11 for loading windows. Older cursor hooks use it for unconditional
+            // suppression, so clear it there to restore their normal foreground check on reattach.
+            if (action != "status")
+            {
+                if (control[11] != named) Write(data + 11, [control[11] = named]);
+                if (kind == CursorKind && (resetMouse || action is "enable" or "disable")) Write(data + 13, [0]);
+            }
             if (action is "enable" or "disable")
             {
                 control[8] = action == "enable" ? (byte)1 : (byte)0;
                 Write(data + 8, [control[8]]);
             }
-            return new(control[8] == 0 ? "disabled" : kind == CursorKind && control[11] == 1 ? "always" : "enabled", process.Id,
+            var state = control[8] == 0 ? "disabled" : "enabled";
+            if (state == "enabled" && kind == CursorKind && control[11] == 1)
+                state = legacyCursor == true ? "always" : "click";
+            return new(state, process.Id,
                 imports.Select((f, i) => (object)new { api = f.Name, count = BitConverter.ToUInt64(control, 16 + i * 8) }).ToArray(),
+                kind == CursorKind ? "Embedded Play blocks background mouse capture and movement. In click mode, click in the foreground play view for manual control." :
                 "Qt Windows platform in this Workbench process until exit. Background activation/raising and explicit flashing are suppressed; foreground use passes through. Manual switching remains available. disable allows exceptions; enable restores suppression.",
                 "Before attachment, separate game clients, native non-Qt dialogs and OS-initiated activation are outside this policy. Background show requests retain the current window size and maximized state.");
         }
         finally { N.CloseHandle(hp); }
     }
 
-    // An editor that a chat opened for itself; the user's own editor keeps the mouse while it is in front.
+    // An editor that a chat opened for itself.
     internal static bool IsNamedInstance(Process process) =>
         MultiplayerProcess.Option(MultiplayerProcess.Arguments(process.Handle).Item1, "profile")?.Contains(WorkbenchInstances.Folder, StringComparison.OrdinalIgnoreCase) == true;
 
     // Lower case: these are the names in the tool's answer.
     private sealed record FocusState(string state, int processId, object[]? suppressedCalls = null, string? scope = null, string? limits = null);
 
-    internal static byte[] FocusStub(int index, nint original, nint data, nint foreground, nint windowPid, int pid, int? counter = null, nint[]? window = null)
+    internal static byte[] FocusStub(int index, nint original, nint data, nint foreground, nint windowPid, int pid, int? counter = null, nint[]? window = null, nint button = 0)
     {
         var e = new E();
         e.B(0x48, 0x81, 0xec, 0xa8, 0, 0, 0);
@@ -318,7 +364,7 @@ internal static partial class NativeWorkbench
             e.B(0x48, 0xb9); e.Q(data); e.B(0xc6, 0x41, 12, 1);
             e.Label("general");
         }
-        if (index == ServerKind)
+        if (index == LegacyServerKind)
         {
             // Command line in rdx: look for "rSe" of ReforgerServer, one byte at a time so as not to read past its end.
             e.B(0x49, 0x89, 0xd2, 0x4d, 0x85, 0xd2); e.J(0x84, "pass"); // mov r10,rdx / test r10,r10
@@ -332,12 +378,12 @@ internal static partial class NativeWorkbench
             // Original stack arg 6: creation flags. CREATE_NO_WINDOW; the server still writes its console.log.
             e.B(0x81, 0x8c, 0x24, 0xd8, 0, 0, 0, 0, 0, 0, 8); e.J(0x84, "pass", true);
         }
+        var clickGate = button != 0 && (index == CursorKind || index == CursorKind + 1);
         if (index == CursorKind)
         {
-            // A null rectangle releases the cursor, which is always allowed.
-            e.B(0x48, 0x85, 0xc9); e.J(0x84, "pass");
-            // A test editor never confines it, not even in front.
-            e.B(0x80, 0x78, 11, 0); e.J(0x85, "block");
+            // A null rectangle ends manual capture and always passes.
+            e.B(0x48, 0x85, 0xc9); e.J(0x84, clickGate ? "release" : "pass");
+            if (!clickGate) { e.B(0x80, 0x78, 11, 0); e.J(0x85, "block"); } // Legacy layout
         }
         if (index == 5)
         {
@@ -350,7 +396,31 @@ internal static partial class NativeWorkbench
             e.B(0x48, 0x89, 0xc1, 0x48, 0x8d, 0x54, 0x24, 0x40,
                 0xc7, 0x44, 0x24, 0x40, 0, 0, 0, 0);
             e.B(0x48, 0xb8); e.Q(windowPid); e.B(0xff, 0xd0);
-            e.B(0x81, 0x7c, 0x24, 0x40); e.B(BitConverter.GetBytes(pid)); e.J(0x84, "pass");
+            e.B(0x81, 0x7c, 0x24, 0x40); e.B(BitConverter.GetBytes(pid));
+            if (!clickGate) e.J(0x84, "pass");
+            else
+            {
+                // Both cursor APIs share the manual session in byte 13. Only check mouse
+                // buttons for a foreground named editor or diagnostic test client.
+                e.J(0x85, "background");
+                e.B(0x48, 0xb8); e.Q(data);
+                e.B(0x80, 0x78, 11, 0); e.J(0x84, "pass");
+                e.B(0x80, 0x78, 13, 0); e.J(0x85, "pass");
+                foreach (byte key in new byte[] { 1, 2 }) // VK_LBUTTON, VK_RBUTTON
+                {
+                    e.B(0xb9, key, 0, 0, 0, 0x48, 0xb8); e.Q(button); e.B(0xff, 0xd0);
+                    e.B(0x66, 0x85, 0xc0); e.J(0x88, "manual"); // test ax,ax / js
+                }
+                e.J(0x84, "block", true);
+                e.Label("manual");
+                e.B(0x48, 0xb8); e.Q(data); e.B(0xc6, 0x40, 13, 1); e.J(0x84, "pass", true);
+                if (index == CursorKind)
+                {
+                    e.Label("release"); e.B(0xc6, 0x40, 13, 0); e.J(0x84, "pass", true);
+                }
+                e.Label("background");
+                e.B(0x48, 0xb8); e.Q(data); e.B(0xc6, 0x40, 13, 0);
+            }
         }
         e.Label("block");
         e.B(0x48, 0xb8); e.Q(data + 16 + (counter ?? index) * 8); e.B(0xf0, 0x48, 0xff, 0x00);

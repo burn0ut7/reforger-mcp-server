@@ -42,25 +42,25 @@ A missing addon opened a topmost "Missing Addon" dialog even with `-nothrow`, be
 
 ## Start a game from a script
 
-`scripts/start-game.ps1 server|client -Profile <folder> -GameArguments ...` starts a diagnostic server or client that stays out of the user's way and prints its process ID and log folder. A server gets no console window; a client gets `-window -nofocus -forceupdate`. Use it for command lines that `test_server` and `workbench_multiplayer` do not cover, such as a benchmark. The process is yours to stop.
+`scripts/start-game.ps1 server|client -Profile <folder> -GameArguments ...` starts a diagnostic server or client that stays out of the user's way and prints its process ID and log folder. A server opens its own visible console. A client gets `-window -nofocus -forceupdate`. Use it for command lines that `test_server` and `workbench_multiplayer` do not cover, such as a benchmark. The process is yours to stop.
 
 ## Focus and mouse
 
 Clients also get `-window -nofocus -forceupdate`, the options of the base game's own automated tests. `GameWindows.cs` prepares a `-nofocus` client while it is still loading, so its window opens behind the others from the start.
 
-A client confines the cursor to its window on every frame while it believes it is active, which can be wrong: it also happens after an activation that Windows refused. So `GameMouse.cs` takes the ability away. Before the window of a background client is shown, its calls to `ClipCursor`, `SetCursorPos`, `SetForegroundWindow`, `SetActiveWindow` and `BringWindowToTop` are redirected to a stub in its import table, and `SetWindowPos`, with which the engine shows the window, places it at the bottom without activation. In the live test on 2026-12-28 the cursor was free in all samples (one every few milliseconds) from client start through three forced activations; without it the mouse stayed locked. The mouse also stays free when the user clicks into such a client. For playing in a client by hand, start one without `-nofocus`.
+Background diagnostic clients open behind other windows without activating themselves. Click the foreground game view with the left or right mouse button to control the camera. The client can then confine and recenter the mouse until it releases capture or requests mouse control in the background. Switching to the client without clicking does not by itself grant capture. Each client has independent state. The MCP recognizes the previous always-blocked policy on running test clients and upgrades it on attachment.
 
 This applies only to `ArmaReforgerSteamDiag.exe` started with `-nofocus`. The BattlEye service was not running during these tests. The normal game (`ArmaReforgerSteam.exe`) and its launcher are never opened, read or changed, and are not listed by the status tools. Changing the memory of a protected game could lead to a ban, so keep it this way.
 
-`ArmaReforgerServerDiag.exe` is a console program, so Windows opened a console window for it in front. Workbench's own `CreateProcessA` call for that program now carries `CREATE_NO_WINDOW`. The server writes the same text to its `console.log`. In an editor without that hook, such as one the user opened, `ServerConsole.cs` hides the console or Windows Terminal window as it opens and closes it when no server runs anymore. A server that the user starts by hand keeps its window.
+Workbench leaves Windows console creation intact. MCP removes the older console suppression hook on attachment to a verified running editor. Test servers and diagnostic preview workers use a separate visible console that the user can close. No window watcher hides server consoles.
 
 The stock plugins pass the editor's addon folders without quotes. A path with a space, such as the default Steam folder, ends early and the game stops at a "Missing Addon" dialog. Launches from a named editor therefore pass the editor's folders again, in quotes and together with the saved ones.
 
-Workbench confines the cursor when Play starts, for about half a second even in the background. The [background policy](workbench-focus.md) blocks that, always in a named editor and otherwise while another program is in front.
+Workbench confines the cursor when Play starts, for about half a second even in the background. The [background policy](workbench-focus.md) blocks that in the background. In a newly launched named editor, click into the foreground play view to take mouse control.
 
 ## Test server
 
-`test_server(action="start", projectPath, world?, parameters?, maxMinutes?)` starts `ArmaReforgerServerDiag.exe` without a window, editor or dialog, on the first free UDP port from 2301, with its own profile in `<dataDirectory>/test-servers/<port>`. It returns `running` when the server is online, or `compile_failed` with the errors, and ends the server after `maxMinutes` (15). `workbench.serverExecutable` is only needed when the server is not installed beside the tools. Test servers end when the MCP server does; a waiting `--wait-test` then reports `no_result`.
+`test_server(action="start", projectPath, world?, parameters?, maxMinutes?)` starts `ArmaReforgerServerDiag.exe` in its own visible console, on the first free UDP port from 2301, with its own profile in `<dataDirectory>/test-servers/<port>`. It returns `running` when the server is online, or `compile_failed` with the errors, and ends the server after `maxMinutes` (15). `workbench.serverExecutable` is only needed when the server is not installed beside the tools. Test servers end when the MCP server does; a waiting `--wait-test` then reports `no_result`.
 
 ### Results without polling
 
