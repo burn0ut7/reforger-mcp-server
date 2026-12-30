@@ -9,6 +9,8 @@ Base decisions on the installed dataset: scripts, API declarations, prefabs, lay
 
 ## Workflow
 
+**Choose verification scope first.** When the owning project defines when to test, follow that policy instead of the default check and verification steps below. Use the relevant procedures only for checks it selects. A saved edit alone does not trigger Workbench, Play or a server. Batch related changes, reuse applicable evidence and stop when the question is answered.
+
 1. **Find examples.** Look up classes and methods with `script_api`, and prefabs, configs or layouts with `pak_resolve`. Search other text with `pak_search_text`, batching related symbols in `queries`. Use `pak_search` for unknown paths. Read known entries with `pak_read`, batching independent 10-30-line windows in `reads`; expand only where a consequential question remains.
 2. **Understand the context.** Follow implementations, representative callers, resource parents and wiring. Check lifecycle, ownership and authority where they affect the task. Prefer existing game capabilities; add custom code for the actual gap.
 3. **Build.** Implement code and resource setup together in the owning addon. Prefer direct edits or patches over editing scripts.
