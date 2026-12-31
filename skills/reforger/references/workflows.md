@@ -18,7 +18,7 @@ For code, follow the declaration into its implementation, base/override chain an
 
 For prefabs/layouts/configs, start from `pak_resolve`, then follow linked resources and the code consuming their values. Content search finds explicit text, not every inheriting child. Duplicate paths do not establish active override precedence. Distinguish stored defaults, inherited values, instance overrides and runtime changes; use Workbench inspection for resolved/live state.
 
-Prefer the existing operation or resource mechanism that owns the behavior. Use custom code for project rules or a demonstrated gap. Measure consequential performance claims; native implementation alone does not establish efficiency.
+Prefer the existing operation or resource mechanism that owns the behavior. Use custom code for project rules or a demonstrated gap. Measure consequential performance claims. Follow the [DIAG Script Profiler workflow](performance.md) for profiling requests and trace expensive functions to their callers.
 
 Binary/unreadable resources remain an explicit coverage boundary. `pak_extract` preserves bytes and provenance; it does not convert formats. Keep authored files separate from extracted references.
 

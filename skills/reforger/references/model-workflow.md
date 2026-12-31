@@ -29,22 +29,41 @@ Use the asset's **projected size, silhouette complexity, interaction and visible
 
 ### Starting ranges
 
-These are **adjustable planning estimates per visual asset**, never engine caps or targets to fill. Start near the low end for simple, repeated or partly hidden shapes. Increase only where the reference comparison or motion shows a visible benefit. A flat card or very small mesh can cost less than the ranges. Prefer measured peers when available.
+Use these **near-view estimates** for planning. Start low, prefer measured peers and raise the budget only for a visible benefit. Keep approved close geometry intact when simplifying distant views. Set the **far budget by [screen size](#far-lod-by-screen-size)**.
 
-| Viewing or construction case | LOD0 triangles | Far proxy triangles | Near material slots in use | Texture approach |
-| --- | ---: | ---: | ---: | --- |
-| Dense scatter, distant set dressing, grass clump | 8–500 | 2–40 or cull | 1 | Shared sheet, trim or foliage atlas |
-| Small repeated detail, simple furnishing, sign or rock | 100–2,000 | 12–100 | 1 | Shared sheet or 256–1,024 px |
-| Ordinary walk-up prop, fence section or architectural module | 500–6,000 | 24–250 | 1–2 | 512–2,048 px, reuse trim or tile sets |
-| Complex foreground object, mechanism, detailed sculpture | 3,000–15,000 | 60–400 | 1–3 | 1,024–2,048 px on visible surfaces |
-| First-person or inspection object with exposed moving parts | 8,000–50,000 | 100–700 | 1–7 | 1,024–2,048 px per justified set, split close details by use |
-| Shrub or tree with a visible crown | 500–20,000 | 8–300 | 1–3 | Shared bark and foliage, evaluate alpha coverage |
-| Deforming garment or wearable layer | 3,000–18,000 | 40–300 | 1–3 | 1,024–2,048 px, combine compatible layers |
-| Detailed character head or body mesh | 15,000–60,000 | 400–1,500 | 2–7 | Separate visible skin, hair and clothing needs |
-| Building shell, from simple outbuilding to accessible multi-storey | 5,000–120,000 | 50–500 | 2–15 | Tile and trim by surface type, share repeated modules |
-| Vehicle body, from light transport to large articulated hull | 25,000–185,000 | 40–1,500 | 4–35 | Separate exterior, cabin and common parts, budget the assembled prefab |
+| Viewing or construction case | LOD0 triangles | Near material slots in use | Texture approach |
+| --- | ---: | ---: | --- |
+| Dense scatter, distant set dressing, grass clump | 8–500 | 1 | Shared sheet, trim or foliage atlas |
+| Small repeated detail, simple furnishing, sign or rock | 100–2,000 | 1 | Shared sheet or 256–1,024 px |
+| Ordinary walk-up prop, fence section or architectural module | 500–6,000 | 1–2 | 512–2,048 px, reuse trim or tile sets |
+| Complex foreground object, mechanism, detailed sculpture | 3,000–15,000 | 1–3 | 1,024–2,048 px on visible surfaces |
+| First-person or inspection object with exposed moving parts | 8,000–50,000 | 1–7 | 1,024–2,048 px per justified set, split close details by use |
+| Shrub or tree with a visible crown | 500–20,000 | 1–3 | Shared bark and foliage, evaluate alpha coverage |
+| Deforming garment or wearable layer | 3,000–18,000 | 1–3 | 1,024–2,048 px, combine compatible layers |
+| Detailed character head or body mesh | 15,000–60,000 | 2–7 | Separate visible skin, hair and clothing needs |
+| Building shell, from simple outbuilding to accessible multi-storey | 5,000–120,000 | 2–15 | Tile and trim by surface type, share repeated modules |
+| Vehicle body, from light transport to large articulated hull | 25,000–185,000 | 4–35 | Separate exterior, cabin and common parts, budget the assembled prefab |
 
 The [Bohemia Model Performance table](https://community.bistudio.com/wiki/Arma_Reforger:Model_Performance) gives **faces** for specific base meshes in build 1.6.0.119. Examples from first to last level include a barracks shell at 11,036 → 98, a more complex one at 119,760 → 92, a light vehicle base at 36,022 → 70 and a character body at 57,088 → 1,296. These are historical comparisons. The table above is an authoring aid. Count the triangulated export in the active build and include additional pieces and variants in the scene estimate.
+
+### Far LOD by screen size
+
+Use the longest meaningful projected span of the silhouette at the **largest size where the far level appears**. For a front-facing span at 1080 px high and 60° vertical FOV, the [projection formula](#set-a-budget-before-detailing) gives `pixels ≈ 935 × span / depth`. A 3 m object at 60 m spans about `935 × 3 / 60 ≈ 47 px`.
+
+These **project heuristics** give starting triangle counts, independent of engine limits and switch thresholds. Start at the low end of the simple range. Reserve the complex range for gaps, branches or moving parts still visible at the switch.
+
+| Projected span | Example at 1080p, 60° vertical | Simple shape (triangles) | Complex shape (triangles) |
+| --- | --- | ---: | ---: |
+| Under 8 px | 5 cm fitting at 8 m ≈ 6 px | 2–12 | 6–16 |
+| 8 to <16 px | 25 cm prop at 20 m ≈ 12 px | 2–12 | 8–32 |
+| 16 to <32 px | 1 m sign at 40 m ≈ 23 px | 4–24 | 16–64 |
+| 32 to <64 px | 3 m gate at 60 m ≈ 47 px | 8–36 | 32–128 |
+| 64 to <128 px | 10 m facade at 100 m ≈ 94 px | 12–72 | 64–300 |
+| 128 px and up | 20 m span at 100 m ≈ 187 px | Fit the outline | Fit visible gaps and motion |
+
+- Check projected width and covered pixels. A 60 × 2 px strip may need only two triangles. A closed box needs 12. Go below the ranges where possible. Cull optional detail below 8 px only if it disappears without a visible jump.
+- Merge static parts into a simple outer shell and omit hidden interiors. Preserve extents, contact points, attachment axes and apparent finish. Sum all visible parts per assembly, then multiply by instance count.
+- [Force levels](#required-in-world-test) to compare appearance, then retest automatic switches during movement and zoom in both directions. Use 300 triangles or more if matched views show a cheaper proxy closes important gaps or loses motion. Add a level only when required or when it improves appearance or measured cost.
 
 ### Resolution, memory and scene cost
 
@@ -77,7 +96,7 @@ Author original PBR maps at physical grain scale. For standard opaque MatPBRBasi
 
 ## Make useful LODs
 
-Default to **at least four distinct visual levels** (`_LOD0` through `_LOD3`). Use five (`_LOD0`–`_LOD4`) when the brief calls for it or another step smooths a visible jump. Keep suffixes contiguous. Explain any exception with measured cost and screen size. Start near half the previous triangle count, then tune by silhouette, shading and observed [switching behaviour](https://community.bistudio.com/wiki/Arma_Reforger:Level_Of_Detail). Review intermediate reductions manually. Keep dimensions, pivots, material identity, structural openings, attachment endpoints and readable negative spaces stable. Preserve the mass of trees, rooflines and thin edges at distance. Verify actual cost falls without duplicates, skipped levels or a sudden final block.
+Default to **at least four distinct visual levels** (`_LOD0` through `_LOD3`). Use five (`_LOD0`–`_LOD4`) when the brief calls for it or another step smooths a visible jump. Keep suffixes contiguous. Explain any exception with measured cost and screen size. For intermediate levels, try half the previous triangle count. Tune towards the [far budget](#far-lod-by-screen-size) by silhouette, shading and observed [switching behaviour](https://community.bistudio.com/wiki/Arma_Reforger:Level_Of_Detail). Review intermediate reductions manually. Keep dimensions, pivots, material identity, structural openings, attachment endpoints and readable negative spaces stable. Preserve the mass of trees, rooflines and thin edges at distance. Verify actual cost falls without duplicates, skipped levels or a sudden final block.
 
 **Reject a visible jump in local colour, brightness or finish at a gameplay transition.** Compare the same feature across each adjacent pair, especially LOD0 → LOD1 and any level reachable during close inspection or zoom. Fine detail may soften gradually. A bright trim strip suddenly revealing a dark backing, a change of hue or a glossy patch turning matte fails even if the silhouette, material names and whole-object average match.
 
@@ -98,6 +117,13 @@ Record the world, actual resource revision, instance, camera and light setup. Th
    - On the active test camera, [BaseWorld](https://community.bistudio.com/wikidata/external-data/arma-reforger/EnfusionScriptAPIPublic/interfaceBaseWorld.html) provides `GetCurrentCameraId()`, `SetCameraHDRBrightness(cam, positiveValue)` and `GetCameraHDRBrightness(cam)`. Verify the exposure held after settling. Restore the original mode and value (`-1` for auto). Brightness readback alone does not identify the prior mode.
    - On each mesh-owning [IEntity](https://community.bistudio.com/wikidata/external-data/arma-reforger/EnfusionScriptAPIPublic/interfaceIEntity.html), use `SetFixedLOD(index)` and `SetFixedLOD(-1)` for automatic selection. Verify through rendered differences or supported diagnostics. LOD factors only bias switching. Neither exposure nor LOD is a camera-tool argument.
 6. **Review actual pixels.** Inspect fresh Reforger MCP `capture_screenshot` PNGs after streaming settles. Keep raw captures, label any crops, and use `capture_sequence` for motion. Check scale, clipping, UVs, normals, reflections, contact shadows, alpha sorting, z-fighting and culling. Exercise runtime-only states in Play, including deformation and active screens where applicable. Restore settings and camera, clear overrides and keep authored worlds untouched. If a control or state cannot be verified, report the missing check and keep that result unverified. An import receipt, preview or fixed-level lineup alone cannot pass.
+
+### Inspect joints and seams up close
+
+- At the closest intended view, inspect both sides of each visible joint head-on and obliquely in the lit world. Check moving parts through full travel, including both limits. Use reference photos of the same variant to distinguish real part lines and clearances from false seams. Intentional overlap must stay hidden. Reject exposed penetration, clipping, floating edges and unintended gaps.
+- Inspect the evaluated mesh with export triangulation for folded slivers or inward-facing triangles, even on manifold surfaces. Check separate parts together for overlaps. Trace suspect edges under grazing light and compare local UV directions where useful.
+- Follow continuous surfaces across UV wraps and tangent splits under diffuse and grazing light. Check for stretched or misaligned patterns, abrupt changes in colour, roughness or highlights, and mip bleed as distance changes.
+- For each fix, compare matched close and oblique in-world captures before and after reimport. Repeat the same poses, lighting and exposure. A passing distant view or coarse LOD cannot clear a visible close-up defect.
 
 ### Add the checks that fit the asset
 

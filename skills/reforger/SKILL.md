@@ -1,6 +1,6 @@
 ---
 name: reforger
-description: Research, build and test Arma Reforger mods and MCP tooling. Check saved Enforce scripts during editing, verify changes in Workbench and Play, and work with Blender models, Enfusion materials and in-world assets.
+description: Research, build and test Arma Reforger mods and MCP tooling. Profile runtime performance with the DIAG Script Profiler, check saved Enforce scripts during editing, verify changes in Workbench and Play, and work with Blender models, Enfusion materials and in-world assets.
 ---
 
 # Reforger
@@ -27,6 +27,10 @@ The user authorizes opening, closing and relaunching Workbench as needed for the
 
 If Reforger MCP is unavailable or failing, follow [MCP recovery](references/mcp-recovery.md) and then resume the required verification. Do not skip it.
 
+## Performance profiling
+
+Whenever asked to profile performance, follow the [profiling workflow](references/performance.md) and use **DIAG Menu → Statistics → Script Profiler**. Use `average` (called `continuous` in the wiki) for sustained cost, `frame` for spikes and `memory` for allocation questions where available. Trace the most expensive functions to their owning scripts and callers. Corroborate with targeted logging and isolated before-and-after measurements. If DIAG is inaccessible, report profiling as incomplete and explain the missing evidence.
+
 ## Keep context small
 
 - Batch independent reads and queries in one call. Send independent PAK calls in parallel; the server queues them.
@@ -39,6 +43,7 @@ If Reforger MCP is unavailable or failing, follow [MCP recovery](references/mcp-
 | Task | Guide |
 | --- | --- |
 | New feature or addon, or anything other players see | [From idea to tested mod](references/mod-workflow.md) |
+| Performance profiling, frame spikes, slow scripts or optimization measurements | [DIAG Script Profiler and timing](references/performance.md) |
 | Unfamiliar APIs, inheritance, native behavior | [Source research](references/workflows.md) |
 | Write or generate Enforce Script | [Scripting conventions](references/scripting-style.md) |
 | Check saved scripts during iteration, use parallel project workers or interpret a preview | [Script checks](references/script-checks.md) |

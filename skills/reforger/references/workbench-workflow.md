@@ -165,7 +165,7 @@ Measured on 2026-12-28 with 60-second tests: eight script changes with one test 
 | The result decides what to build next | Test in place. |
 | Independent work can overlap the test | Use `test_server` when it covers the check. Run independent checks together if memory allows. |
 | Functional checks or rough comparisons | Parallel runs are fine. Keep conditions comparable. |
-| Reliable performance numbers or exact timing | Run in isolation. Avoid concurrent reloads and tests. |
+| Reliable performance numbers or exact timing | Run in isolation. Avoid concurrent reloads and tests. For profiling, use the [DIAG Script Profiler workflow](performance.md). |
 | The next work changes prefabs, layouts or worlds the test uses | Wait, or test [a separate copy](#two-editors-on-one-addon). Resources load when first used, unlike scripts. |
 | The test needs a screen, input, sound, a local player or editor tools | Use Play. If [parallel work pays off](#what-to-keep-open), test a separate copy in a second instance while editing and reloading the main one. |
 
