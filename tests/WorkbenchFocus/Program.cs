@@ -21,14 +21,13 @@ if (args is ["--verify-client", var clientId])
     var slots = GameMouse.Slots(rva => Read(image + rva, 8))
         .Where(s => s.Name == "SetWindowPos" || GameMouse.Blocked.Contains(s.Name))
         .ToDictionary(s => s.Name, s => (nint)BitConverter.ToInt64(Read(image + s.Rva, 8)));
-    var start = slots["SetWindowPos"] - GameMouse.Offset("SetWindowPos");
     nint User(string name) => NativeWorkbench.RemoteExport(client, "user32.dll", name);
-    var expected = GameMouse.ClientCode(start, client.Id, User("SetWindowPos"), User("ClipCursor"),
+    var originals = slots.Keys.ToDictionary(name => name, User);
+    byte[] Expected(nint code) => GameMouse.ClientCode(code, client.Id, User("SetWindowPos"), User("ClipCursor"),
         User("SetCursorPos"), User("GetForegroundWindow"), User("GetWindowThreadProcessId"), User("GetAsyncKeyState"));
-    if (slots.Count != 6 || slots.Any(s => s.Value != start + GameMouse.Offset(s.Key)) ||
-        !Read(start, 4096).SequenceEqual(expected.Take(4096)) || Read(start + 4104, 1)[0] != 1 || Read(start + 4107, 1)[0] != 1)
-        throw new Exception("Client click policy missing or inconsistent");
-    Console.WriteLine($"PASS client {client.Id} has click policy and startup protection");
+    if (slots.Count != 6) throw new Exception("Missing client imports.");
+    var state = GameMouse.Identify(slots, originals, Read, Expected);
+    Console.WriteLine($"Client {client.Id}: {state}, {slots.Count(s => s.Value == originals[s.Key])}/6 native mouse and focus calls.");
     return;
 }
 
@@ -65,6 +64,31 @@ try
         nint Address(Delegate d) => Marshal.GetFunctionPointerForDelegate(d);
         var client = GameMouse.ClientCode(code, 100, Address(seven), Address(one), Address(two),
             Address(foreground), Address(pid), Address(button));
+        var originals = GameMouse.Blocked.Append("SetWindowPos").ToDictionary(name => name,
+            name => name == "SetWindowPos" ? Address(seven) : name == "SetCursorPos" ? Address(two) : Address(one));
+        var targets = originals.Keys.ToDictionary(name => name, name => code + GameMouse.Offset(name));
+        var layout = client;
+        GameMouse.Policy Identify() => GameMouse.Identify(targets, originals,
+            (address, size) => layout.AsSpan((int)(address - code), size).ToArray(), _ => client);
+        Check(Identify() == GameMouse.Policy.Startup, "verified client startup policy");
+        foreach (var name in GameMouse.Blocked) targets[name] = code;
+        Check(Identify() == GameMouse.Policy.Legacy, "six-import legacy client recognized");
+        targets["SetWindowPos"] = originals["SetWindowPos"];
+        layout = new byte[4096];
+        Array.Copy(client, layout, 6);
+        Check(Identify() == GameMouse.Policy.Legacy, "five-import legacy client recognized");
+        layout[14] = 1;
+        try { Identify(); throw new Exception("unknown policy accepted"); }
+        catch (InvalidOperationException) { Check(true, "unrelated mouse handling untouched"); }
+        targets = new(originals);
+        Check(Identify() == GameMouse.Policy.Native, "native client after handoff");
+        var launch = new GameWindows.ClientLaunch();
+        Check(!launch.Selected(true, false), "initial automatic foreground is not a handoff");
+        Check(!launch.Selected(false, true) && launch.Selected(true, false), "selecting a background client even in a menu ends startup");
+        launch.Complete();
+        Check(launch.Manual && !launch.Selected(false, false) && !launch.Selected(true, true), "pause and task switching never rearm startup");
+        var second = new GameWindows.ClientLaunch();
+        Check(!second.Manual && second.Selected(true, true), "direct click hands off independently");
         Marshal.Copy(client, 0, code, client.Length);
         if (!Win.FlushInstructionCache(Win.GetCurrentProcess(), code, (nuint)client.Length)) throw new Exception("Flush failed");
         T Client<T>(string api) where T : Delegate => Marshal.GetDelegateForFunctionPointer<T>(code + GameMouse.Offset(api));
@@ -81,12 +105,20 @@ try
         Check(confine(456) == 77 && calls == 1, "click gives client mouse control");
         pressed = 0;
         Check(center(12, 34) == 77 && observed.SequenceEqual(new long[] { 12, 34 }), "client can recenter after button up");
-        Check(confine(0) == 77 && center(1, 2) == 1 && calls == 3, "client release resets both APIs");
+        Check(confine(0) == 77 && center(1, 2) == 1 && calls == 3, "pre-handoff release keeps startup protection");
         pressed = 2;
         Check(center(0, 0) == 77 && confine(456) == 77, "client recenter can initiate manual control");
         foregroundPid = 999;
         Check(confine(456) == 1 && center(0, 0) == 1 && confine(0) == 77 && calls == 6, "client background blocks capture and still permits release");
         pressed = 0;
+        // After handoff the actual calls bypass every startup stub, including positioning.
+        confine = Marshal.GetDelegateForFunctionPointer<One>(originals["ClipCursor"]);
+        center = Marshal.GetDelegateForFunctionPointer<Two>(originals["SetCursorPos"]);
+        showClient = Marshal.GetDelegateForFunctionPointer<Seven>(originals["SetWindowPos"]);
+        Check(confine(0) == 77 && confine(456) == 77 && center(12, 34) == 77,
+            "menu release and resume need no new button press");
+        Check(showClient(123, 42, 3, 4, 5, 6, 2) == 77 && observed[1] == 42 && observed[6] == 2,
+            "restored client window is not pushed behind others");
     }
     for (var i = 0; i < 4; i++)
     {

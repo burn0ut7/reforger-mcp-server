@@ -14,7 +14,7 @@ namespace ReforgerMcp;
 // they cannot be turned off beforehand, so the first one of a Play stays hidden and is answered with "Ignore All", which
 // lasts until Play stops. The engine has already written the error to console.log when the dialog opens.
 // Mouse: a client confines the cursor to its window while it believes it is active, which can be wrong. GameMouse
-// requires a foreground click for capture and keeps newly launched clients behind other windows.
+// keeps new clients behind other windows only until their first manual selection.
 internal sealed class GameWindows(Configuration configuration, WorkbenchInstances instances, ILogger<GameWindows> logger) : BackgroundService
 {
     internal const string NoThrow = "-nothrow";
@@ -23,6 +23,23 @@ internal sealed class GameWindows(Configuration configuration, WorkbenchInstance
     private const string ClientClass = "Arma Reforger";
     private const uint ObjectCreated = 0x8000, ObjectShown = 0x8002, ObjectNamed = 0x800C, OutOfContext = 0, SkipOwnProcess = 2, Quit = 0x12, Click = 0xF5, MouseDown = 0x201, MouseUp = 0x202, KeepSizePlaceAndFocus = 0x13;
     private const uint ProcessCheckMilliseconds = 15;
+
+    // Owned by the window listener. Window recreation, a pause menu or a late
+    // process preparation pass must never put a handed-off client back into startup.
+    internal sealed class ClientLaunch
+    {
+        internal nint Window { get; set; }
+        internal bool Manual { get; private set; }
+        private bool seenBehind;
+        internal bool Selected(bool foreground, bool clicked)
+        {
+            if (!foreground) seenBehind = true;
+            return !Manual && foreground && (seenBehind || clicked);
+        }
+        internal void Complete() => Manual = true;
+    }
+
+    private readonly Dictionary<int, ClientLaunch> clients = [];
     private const int ClipInset = 10; // The engine confines the cursor to its client area less this margin.
     private const nint Bottom = 1;
     private const int Style = -16, Caption = 0xC00000, Child = 0x40000000, ShowWithoutFocus = 8;
@@ -68,7 +85,7 @@ internal sealed class GameWindows(Configuration configuration, WorkbenchInstance
             if (type == ObjectCreated) FreeMouse(window);
             else if (type != ObjectShown) return;
             else if (IsErrorDialog(window)) _ = Answer(window, ct);
-            else MoveBack(window);
+            else ClientShown(window, existing: false);
         };
         var hook = SetWinEventHook(ObjectCreated, ObjectShown, 0, handler, 0, 0, OutOfContext | SkipOwnProcess);
         var names = SetWinEventHook(ObjectNamed, ObjectNamed, 0, handler, 0, 0, OutOfContext | SkipOwnProcess);
@@ -80,7 +97,7 @@ internal sealed class GameWindows(Configuration configuration, WorkbenchInstance
             {
                 WorkbenchTitles.Changed(window, configuration, instances, logger);
                 HideLoading(window);
-                if (IsErrorDialog(window)) _ = Answer(window, ct); else { FreeMouse(window); MoveBack(window); }
+                if (IsErrorDialog(window)) _ = Answer(window, ct); else ClientShown(window, existing: true);
             }
             return true;
         }, 0);
@@ -102,6 +119,17 @@ internal sealed class GameWindows(Configuration configuration, WorkbenchInstance
                 foreach (var id in ids.AsSpan(0, bytes / sizeof(int)))
                     if (current.Add(id) && !known.Contains(id) && IsGame(id)) starting[id] = 0;
                 (known, current) = (current, known);
+                if (clients.Count > 0)
+                {
+                    var foreground = NativeWorkbench.N.GetForegroundWindow();
+                    foreach (var (id, launch) in clients)
+                    {
+                        if (!known.Contains(id)) { clients.Remove(id); continue; }
+                        if (launch.Manual) continue;
+                        var active = foreground == launch.Window;
+                        if (launch.Selected(active, active && MouseDownNow())) HandOff(id, launch);
+                    }
+                }
                 foreach (var (id, attempts) in starting.ToArray())
                     if (!known.Contains(id) || attempts > 300 || Prepare(id, quiet)) { starting.Remove(id); quiet.Remove(id); }
                     else starting[id] = attempts + 1;
@@ -126,7 +154,7 @@ internal sealed class GameWindows(Configuration configuration, WorkbenchInstance
     }
 
     // False while Windows is still loading the client; then it is tried again.
-    private static bool Prepare(int id, HashSet<int> quiet)
+    private bool Prepare(int id, HashSet<int> quiet)
     {
         try
         {
@@ -135,7 +163,8 @@ internal sealed class GameWindows(Configuration configuration, WorkbenchInstance
             if (arguments.Length == 0) return false;
             // First and on its own: it works before Windows has loaded the program's libraries.
             if (!quiet.Contains(id) && EarlyNoThrow.Set(process)) quiet.Add(id);
-            return quiet.Contains(id) && (!GameMouse.Applies(process.ProcessName, arguments) || GameMouse.Release(process) is not null);
+            return quiet.Contains(id) && (!GameMouse.Applies(process.ProcessName, arguments) ||
+                clients.ContainsKey(id) || GameMouse.Update(process, handoff: false) is not null);
         }
         catch (ArgumentException) { return true; }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { return false; } // Reported when its window opens.
@@ -147,7 +176,7 @@ internal sealed class GameWindows(Configuration configuration, WorkbenchInstance
         {
             using var process = BackgroundClient(window);
             // Release stale confinement once when attaching to an already running client.
-            if (process is not null && GameMouse.Release(process) > 0 && GetClipCursor(out var clip) && ConfinedTo(clip, window)) ClipCursor(0);
+            if (process is not null && !clients.ContainsKey(process.Id) && GameMouse.Update(process, handoff: false) > 0 && GetClipCursor(out var clip) && ConfinedTo(clip, window)) ClipCursor(0);
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { logger.LogWarning(ex, "A test client can still take the mouse."); }
     }
@@ -237,10 +266,46 @@ internal sealed class GameWindows(Configuration configuration, WorkbenchInstance
         return true;
     }
 
-    private static void MoveBack(nint window)
+    private void ClientShown(nint window, bool existing)
     {
-        using var process = BackgroundClient(window);
-        if (process is not null) SetWindowPos(window, Bottom, 0, 0, 0, 0, KeepSizePlaceAndFocus);
+        try
+        {
+            using var process = BackgroundClient(window);
+            if (process is null) return;
+            var first = !clients.TryGetValue(process.Id, out var state);
+            var launch = clients[process.Id] = state ?? new ClientLaunch();
+            if (launch.Manual) return;
+            launch.Window = window;
+
+            // An MCP restart is not a new client launch. Never push already open windows
+            // behind other applications or reapply capture suppression to them.
+            var foreground = NativeWorkbench.N.GetForegroundWindow() == window;
+            if (existing || launch.Selected(foreground, foreground && MouseDownNow()))
+                HandOff(process.Id, launch);
+            else if (first)
+            {
+                GameMouse.Update(process, handoff: false);
+                SetWindowPos(window, Bottom, 0, 0, 0, 0, KeepSizePlaceAndFocus);
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        { logger.LogWarning(ex, "Could not restore the diagnostic client's native mouse handling."); }
+    }
+
+    private static bool MouseDownNow() => GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0;
+
+    private void HandOff(int id, ClientLaunch launch)
+    {
+        try
+        {
+            using var process = BackgroundClient(launch.Window);
+            if (process?.Id == id && GameMouse.Update(process, handoff: true) is not null) launch.Complete();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            logger.LogWarning(ex, "Could not restore native mouse control in client {ProcessId}.", id);
+            launch.Window = 0; // Retry on the next show, not every timer tick.
+        }
     }
 
     private static bool ConfinedTo(Rectangle clip, nint window)
@@ -328,6 +393,7 @@ internal sealed class GameWindows(Configuration configuration, WorkbenchInstance
     [StructLayout(LayoutKind.Sequential)] private struct Rectangle { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, nint value);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(nint window, int index);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern bool IsWindow(nint window);
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint window, int command);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);

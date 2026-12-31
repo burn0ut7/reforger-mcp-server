@@ -48,7 +48,7 @@ A missing addon opened a topmost "Missing Addon" dialog even with `-nothrow`, be
 
 Clients also get `-window -nofocus -forceupdate`, the options of the base game's own automated tests. `GameWindows.cs` prepares a `-nofocus` client while it is still loading, so its window opens behind the others from the start.
 
-Background diagnostic clients open behind other windows without activating themselves. Click the foreground game view with the left or right mouse button to control the camera. The client can then confine and recenter the mouse until it releases capture or requests mouse control in the background. Switching to the client without clicking does not by itself grant capture. Each client has independent state. The MCP recognizes the previous always-blocked policy on running test clients and upgrades it on attachment.
+A new diagnostic client stays behind other windows without taking focus or grabbing the mouse. Clicking it or switching to it ends startup protection for that client. MCP restores the original Windows calls for mouse capture, recentering, activation and placement. The game handles menus, resume, camera movement and later window switches normally. Reconnecting MCP leaves open clients in native control and retires recognized older mouse blocks.
 
 This applies only to `ArmaReforgerSteamDiag.exe` started with `-nofocus`. The BattlEye service was not running during these tests. The normal game (`ArmaReforgerSteam.exe`) and its launcher are never opened, read or changed, and are not listed by the status tools. Changing the memory of a protected game could lead to a ban, so keep it this way.
 

@@ -180,7 +180,7 @@ The user works or plays on the same PC. Keep each test window visible and closab
 - Never bring a client or Workbench to the front, click in it or send it keys. `capture_screenshot` works on covered windows, and runtime calls need no focus.
 - Launches with `-nothrow` open no dialog for a missing addon either. `scriptErrors` then has `Addon '...' not found`: fix the addon folders or dependencies first, because the game goes on without that addon.
 - Script errors go to the log and the game continues. The MCP server turns error dialogs off in every server and client, and answers the first exception of a Workbench Play with `Ignore All`. If you see one yourself, press `Ignore All`, never `Ignore`. So no dialog does not mean no error: always read `scriptErrors` or the log.
-- Clients and named Workbenches leave the mouse free during automated startup. The user can click into a play view to take control. Keep all main windows visible and accessible.
+- Clients and named Workbenches leave the mouse free during automated startup. The user can click into a play view to take control. For a separate diagnostic client, selection ends startup protection for the rest of that process. Let the game handle menus, pause and resume. Keep all main windows visible and accessible.
 - This works only on the diagnostic client. Never hook, patch or open the normal game (`ArmaReforgerSteam.exe`): anti-cheat protects it.
 
 `Dedicated server is not correctly configured to connect to the BI backend` comes from the base game on every local dedicated server when a script asks for a player's identity. Ignore it there. The identity is then empty, so code that stores data by player identity needs a fallback for local tests.

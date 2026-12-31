@@ -12,6 +12,16 @@ from collections import Counter
 from mathutils import Vector
 from mathutils.geometry import closest_point_on_tri
 
+def _texture_review(images):
+    for name, image in images.items():
+        if image is None:
+            continue
+        size = image[1]
+        if not size or min(size) <= 0:
+            yield f"{name}: verify texture dimensions before export"
+        elif max(size) > 2048:
+            yield f"{name}: {size[0]} x {size[1]} exceeds 2K. Resize or obtain explicit user approval."
+
 def _declared_maps(material):
     todo, seen, images = [material.node_tree], set(), {}
     while todo:
@@ -79,6 +89,7 @@ def audit_lods(groups, probes_m=None, tol_mm=1.0):
                     used.add(mat.name_full)
                     if mat.name_full not in maps:
                         maps[mat.name_full] = _declared_maps(mat)
+                        notes.extend(_texture_review(maps[mat.name_full]))
                 else:
                     issues['unassigned_slots'] += 1
             layer = mesh.uv_layers.active
@@ -128,4 +139,5 @@ This is a source check. A standalone Workbench preview adds import evidence only
 - Check the unit scale, frame and input coverage first. Omitted or invalid objects make totals incomplete. Place all levels at the same transform for comparisons. Bounds are world minima and maxima, including loose vertices. The largest change of any bound from LOD0 and the nearest triangle distance per probe are in millimetres. Nearby unrelated faces can mask lost endpoints. Check the join visually.
 - Counts sum evaluated vertices and triangles across supplied meshes and count distinct materials referenced by triangles. Export splits, unrealized instances, other view layers, draw calls and engine costs require separate verification. Inspect repeated or increasing triangle counts and compare with the agreed budget. Findings call for review, without automatic budget failure.
 - Edge counts use face incidence per mesh. One face indicates a boundary, more than two indicates a non-manifold edge. Intentional openings and separate shells can be valid. This misses vertex-only faults, winding errors and intersections. The UV check finds missing, non-finite or collapsed triangle UVs. Check deliberate trim mappings, repeats, overlaps, other UV sets and mip padding by eye.
+- Review each texture warning against the maps used by the asset. Confirm final file dimensions even when a resident buffer passes. Above 2,048 pixels on either axis, use a smaller copy unless the user explicitly approved that exception.
 - `maps` lists declared image nodes, including nested groups and disconnected nodes. Entries give colour space and resident pixel dimensions. A null size means the image has no loaded buffer. A null entry indicates an empty image node. This cannot establish file presence, final channel packing, shader use or Enfusion appearance. Continue with the [required in-world test](model-workflow.md#required-in-world-test).
