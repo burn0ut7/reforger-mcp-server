@@ -262,6 +262,14 @@ try
     Reject<InvalidOperationException>(() => instances.Resolve(int.MaxValue), "No controllable", "unknown process rejected");
     Reject<InvalidOperationException>(() => Launch(instances, "a", "C:/c.gproj"), "already running", "running name rejected");
     Reject<InvalidOperationException>(() => Launch(instances, "c", "c:/A.gproj"), "already has this project", "same project rejected");
+    // Same saved PID and time, but a different executable name. Never try to launch a real editor here.
+    var otherEditors = new WorkbenchInstances(configuration with
+    {
+        Workbench = configuration.Workbench! with { Executable = Path.Combine(root, "DifferentEditor.exe") }
+    });
+    Reject<InvalidOperationException>(() => otherEditors.Launch("a", "C:/a.gproj", [],
+        _ => throw new InvalidOperationException("launch probe reached")), "launch probe reached",
+        "old instance records for unrelated processes do not reserve names or projects");
     var contextA = instances.Resolve(a.ProcessId);
     var contextB = instances.Resolve(b.ProcessId);
     Check(contextA.Configuration.Workbench is { } wa && wa.RuntimePort == a.Port && wa.ProcessId == a.ProcessId &&

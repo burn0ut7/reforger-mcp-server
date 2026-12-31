@@ -152,11 +152,14 @@ public sealed partial class WorkbenchInstances
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
-    private static bool IsRunning(ManagedInstance instance)
+    private bool IsRunning(ManagedInstance instance)
     {
         try
         {
             using var process = Process.GetProcessById(instance.ProcessId);
+            // An old editor PID can now belong to an unrelated process that denies start-time queries.
+            if (!string.Equals(process.ProcessName, Path.GetFileNameWithoutExtension(configuration.Workbench!.Executable),
+                    StringComparison.OrdinalIgnoreCase)) return false;
             return !process.HasExited && process.StartTime.ToUniversalTime().Ticks == instance.ProcessStartedUtc.UtcTicks;
         }
         catch (ArgumentException) { return false; }
@@ -226,7 +229,7 @@ public sealed partial class WorkbenchInstances
         }
     }
 
-    private static bool IsRunning(WorkbenchContext context) =>
+    private bool IsRunning(WorkbenchContext context) =>
         IsRunning(new ManagedInstance("", context.ProcessId, new(context.Started, TimeSpan.Zero), 0, "", [], "", default));
 
     // A missing processId is accepted only while it is unambiguous.
