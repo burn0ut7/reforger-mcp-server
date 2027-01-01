@@ -185,6 +185,8 @@ The user works or plays on the same PC. Keep each test window visible and closab
 
 `Dedicated server is not correctly configured to connect to the BI backend` comes from the base game on every local dedicated server when a script asks for a player's identity. Ignore it there. The identity is then empty, so code that stores data by player identity needs a fallback for local tests.
 
+If a client is refused because the script protocol or source code checksum does not match, compare the launch parameters. On a local test server, passing `-scrDefine ENABLE_DIAG` to both the server and the client fixed it.
+
 ### Logs
 
 Read a log with `log_read(processId)`. Use `log_sessions(source)` only for older sessions.
