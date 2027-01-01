@@ -25,6 +25,8 @@ Use installed declarations and callers for current signatures and integration. T
 
 Type prefixes: `b` bool, `i` int, `f` float, `s` string/ResourceName/LocalizedString, `e` enum, `v` vector, `a` array/Curve, `m` map. Objects, typename, set and Color have no extra type letter. Necessary globals use `g_` and a creator tag.
 
+`map` as a variable or parameter name and `Sleep` as a method name do not compile.
+
 Tag new members in `modded class`; preserve inherited names/signatures and serialized, RPC, reflection and public contracts. Coordinate consumer changes for intentional renames.
 
 Prefer protected implementation details. Group attributed fields, other instance fields, static fields, then constants; within each, public/protected/private. Method order: general methods, EOnFrame, EOnInit, constructor, destructor where present. Avoid empty lifecycle scaffolding.
