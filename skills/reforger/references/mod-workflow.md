@@ -45,6 +45,7 @@ A client therefore cannot send a request through a door, a vehicle it does not o
 
 - Check every request on the server: distance, state, permission, cost. Never trust values from the client.
 - Late joiners get replicated properties and `RplSave`/`RplLoad` data. They never get past RPCs, so anything lasting must be state.
+- `SCR_Global.TeleportPlayer` only works on the game of the player being moved. From the server, call it through an `Owner` RPC.
 - Sound, particles and UI run on clients. Skip them on a dedicated server.
 - Entities placed in the world must exist identically on server and clients at load. Spawn runtime entities on the server only, from a prefab.
 
