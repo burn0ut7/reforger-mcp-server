@@ -68,6 +68,8 @@ During editing, initiate [script checks](script-checks.md) after related saves. 
 5. Join late, then reconnect, and compare the state with the first client.
 6. Try the unhappy cases: death or deletion during the action, two players at once, repeated use, leaving a vehicle, mission end.
 
+To test a fix for someone else's mod against its published build, put the changed script in a small test addon under the same `scripts/Game/...` path. It replaces the dependency's file.
+
 Run long tests in `test_server` and [keep working meanwhile](workbench-workflow.md#work-while-a-test-runs) where the next step does not depend on them.
 
 See [Workbench operations](workbench-workflow.md) for how to run steps 2 to 5.
