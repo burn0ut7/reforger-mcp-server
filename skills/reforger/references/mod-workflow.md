@@ -25,6 +25,8 @@ Take the first one that fits:
 4. A `modded class`, when existing code must behave differently. Call `super`, tag new members, and check `moddedIn` for other mods that change the same method.
 5. A new world system or game mode component for behavior that belongs to no single entity.
 
+To change a component that a prefab inherits, or replace it with your subclass, keep the component's inherited GUID: `MyDamageComponent "{inherited GUID}" { }`. With a new GUID it is added as a second component beside the first, which can break the entity.
+
 Avoid copying a whole game file. The copy keeps old behavior after the next game update.
 
 ## 4. Design for multiplayer first
