@@ -35,6 +35,8 @@ Read component ownership: a component can overwrite a child widget's initial tex
 3. Use native sizing, wrapping and scrolling. Keep type and hit areas comfortable instead of shrinking content to fit. Preserve selection/focus during refreshes. Distinguish selecting a target from executing an action, and immediate changes from confirmed edits. Show pending, failure and confirmed results honestly; dispatch alone is not success.
 4. Use named input actions and appropriate contexts. HUDs must not capture gameplay input. Pair subscriptions with teardown; closing releases owned widgets, focus and cursor and restores gameplay. Use stable target identities, refresh eligibility and preserve authority checks. Prefer event-driven updates over rebuilding unchanged widget trees. Use project string tables and check longer translations.
 
+For canvas draw commands (seen in 1.9.0.42): colors come out much lighter than their number suggests, as if linear, so choose darker values and check a screenshot. An open `LineDrawCommand` with a see-through color did not show until `m_fOutlineWidth` was 0.
+
 ## Verify and review
 
 Batch related UI edits into one live verification pass before claiming the UI verified: save and successfully Reload through MCP, inspect fresh compilation diagnostics, exercise each changed element, and capture its actual rendered states. Give a fresh independent UI reviewer the reference, current MCP screenshots and interaction/error evidence; fix findings and obtain approval. Source-only review, an old screenshot, or a blocked Reload does not pass. Fix the owning tooling blocker before continuing dependent UI work or claiming completion.
