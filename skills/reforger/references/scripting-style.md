@@ -31,7 +31,7 @@ Prefer protected implementation details. Group attributed fields, other instance
 
 Prefer one main class/enum per file; small companion classes may share it. Use the owning script module—gameplay and Workbench extensions have different homes.
 
-Before adding a helper, check for an existing implementation or a data-only variation. Review pass-throughs, generated wrappers and new collection specializations using the [script capacity guide](script-capacity.md). Preserve useful abstractions and engine entry points.
+Before adding a helper, check for an existing implementation or a data-only variation. Review pass-throughs, generated wrappers, new collection types and large static initializers using the [script capacity guide](script-capacity.md#optimize-existing-scripts). Preserve useful abstractions, engine entry points and state ownership. Avoid broad rewrites based on source counts.
 
 ## Readability check
 

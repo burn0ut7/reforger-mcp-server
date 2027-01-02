@@ -46,6 +46,8 @@ A full check validates the selected configuration in a separate visible Workbenc
 - **busy** or **capacity** means no work was queued. Continue unrelated work or release an idle worker you used. Avoid polling or opening another editor just to defeat the limit.
 - **unsupported**, **invalid** or **unavailable** means there is no verdict. Read `reason`, fix the input or missing dependency, or verify directly in Workbench. Report any remaining gap. If the tools are missing after an update, follow [MCP recovery](mcp-recovery.md).
 
+For `Too many instructions per function` or a startup crash in `#InitGlobals`, [identify the failure](script-capacity.md#identify-the-failure) before changing code. Check the first diagnostic and the actual mounted set. The checker’s `capacity` response describes worker availability only. It says nothing about the game’s compiled script limits.
+
 ## Share the server
 
 Send checks for different project paths independently. For concurrent edits of the same addon, use [separate working copies](workbench-workflow.md#two-editors-on-one-addon) with their corresponding dependencies. A checkout has one exclusive full slot and one exclusive preview slot. The default full process exits after one check. Warm processes retire after five idle minutes or sooner under memory pressure. The pool admits up to eight workers of each kind subject to available RAM and commit. Contention can still affect latency.
