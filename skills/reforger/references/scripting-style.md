@@ -31,6 +31,8 @@ Prefer protected implementation details. Group attributed fields, other instance
 
 Prefer one main class/enum per file; small companion classes may share it. Use the owning script module—gameplay and Workbench extensions have different homes.
 
+Before adding a helper, check for an existing implementation or a data-only variation. Review pass-throughs, generated wrappers and new collection specializations using the [script capacity guide](script-capacity.md). Preserve useful abstractions and engine entry points.
+
 ## Readability check
 
 Inspect the saved output, including generated scripts: formatting, names, module placement, clear control flow and comments explaining non-obvious intent. Keep scope narrow and extract meaningful repeated behavior. Preserve evaluation order, side effects, reference strength, lifecycle/event masks and authority during style edits. Note compatibility exceptions. Initiate [script checks](script-checks.md) after coherent saved changes. Verify the final revision with normal MCP Reload in the [authoring Workbench](workbench-workflow.md#compile-and-test) and exercise changed behavior in Play.
